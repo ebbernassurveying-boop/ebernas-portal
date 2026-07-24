@@ -8,6 +8,7 @@ import FinancePage from "./components/finance/FinancePage";
 import QRAttendancePage from "./components/qr/QRAttendancePage";
 import ImportPage from "./components/import/ImportPage";
 import AIAssistant from "./components/ai/AIAssistant";
+import SplashScreen from "./components/splash/SplashScreen";
 import {
   APPROVAL_STEPS, resolveTrackerKey, isApprovalCaseType,
   makeCaseKey, parseCaseKey, caseClientName,
@@ -4025,6 +4026,9 @@ export default function EBBernasPortal() {
   const [quickName, setQuickName] = useState(""); // pinili sa dropdown 1 (client name)
   const [showChangePw, setShowChangePw] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  // Splash intro — isang beses bawat page load (session state, hindi localStorage).
+  const [showSplash, setShowSplash] = useState(true);
+
   const [currentUser, setCurrentUser] = useState(() => {
     try {
       const saved = localStorage.getItem("ebernas_user");
@@ -4145,6 +4149,8 @@ export default function EBBernasPortal() {
       }
     }
   };
+
+  if (showSplash) return <SplashScreen onDone={() => setShowSplash(false)} />;
 
   if (!currentUser) return <AuthPage onLogin={handleLogin} />;
 
