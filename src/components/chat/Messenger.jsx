@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { listenMessages, sendMessage, uploadChatFile, markRead, loadForSearch, removeMessage } from "../../lib/chatStore";
-import { TEAM, dmId, caseId, threadTitle, isUnread, matchMessage, isImage, fileSize, splitLinks, byDay, me_, MAX_FILE, previewOf } from "../../lib/chat";
+import { TEAM, dmId, caseId, threadTitle, isUnread, matchMessage, isImage, fileSize, splitLinks, byDay, me_, MAX_FILE, previewOf, isMsgerApp, smsLink, smsNumbers } from "../../lib/chat";
 
 /* MESSENGER: buong team, direct message, at usapan bawat case. May file (DWG, PDF, litrato), search, at pagsasalita. */
 
@@ -21,7 +21,7 @@ const CSS = `
 .ms-b.me { align-self:flex-end; background:#1f5c43; border-radius:16px 16px 5px 16px; }
 .ms-b a { color:#cfe6ff; } .ms-b img { display:block; max-width:100%; height:auto; border-radius:10px; margin-top:4px; }
 .ms-file { display:block; margin-top:4px; padding:10px 12px; border-radius:10px; background:rgba(0,0,0,.22); color:#eaf1f8 !important; text-decoration:none; }
-.ms-back { display:none; }
+.ms-back { display:none; } @media (max-width:420px) { .ms form .ms-btn { padding:8px 10px; } }
 .ms :focus-visible { outline:2px solid #fbbf24; outline-offset:-2px; }
 @media (max-width:1024px) {
   .ms { grid-template-columns:minmax(0,1fr); height:calc(100dvh - 82px); }
@@ -39,6 +39,12 @@ export default function Messenger({ user, people, threads, error, caseStore, sta
   const [found, setFound] = useState(null);         // null | "loading" | [mensahe]
   const [adding, setAdding] = useState(false);
   const [pick, setPick] = useState("");
+  useEffect(() => { // hiwalay na app: dito hihingin ang pahintulot sa abiso, sa unang pindot
+    if (!isMsgerApp() || !("Notification" in window) || Notification.permission !== "default") return undefined;
+    const ask = () => Notification.requestPermission().catch(() => {});
+    window.addEventListener("click", ask, { once: true });
+    return () => window.removeEventListener("click", ask);
+  }, []);
   const list = useMemo(() => {
     const all = threads.some((t) => t.id === TEAM) ? threads : [teamThread, ...threads];
     return [...all].sort((a, b) => (b.lastAt || 0) - (a.lastAt || 0));
@@ -101,15 +107,15 @@ export default function Messenger({ user, people, threads, error, caseStore, sta
         </div>
       </section>
       <section className={`ms-pane ${thread ? "" : "off"}`} aria-label="Usapan">
-        {thread ? <Thread key={thread.id} thread={thread} user={user} me={me} title={threadTitle(thread, me, people)} onBack={() => setOpen(null)}
-          onOpenCase={thread.caseKey && caseStore[thread.caseKey] ? () => onOpenCase(thread.caseKey) : null} />
+        {thread ? <Thread key={thread.id} numbers={smsNumbers(thread, me, people)} thread={thread} user={user} me={me} title={threadTitle(thread, me, people)} onBack={() => setOpen(null)}
+          onOpenCase={onOpenCase && thread.caseKey && caseStore[thread.caseKey] ? () => onOpenCase(thread.caseKey) : null} />
           : <p className="ms-dim" style={{ margin: "auto", fontSize: 14 }}>Pumili ng usapan sa kaliwa.</p>}
       </section>
     </div>
   );
 }
 
-function Thread({ thread, user, me, title, onBack, onOpenCase }) {
+function Thread({ numbers, thread, user, me, title, onBack, onOpenCase }) {
   const [list, setList] = useState(null);
   const [max, setMax] = useState(60);
   const [text, setText] = useState("");
@@ -160,6 +166,14 @@ function Thread({ thread, user, me, title, onBack, onOpenCase }) {
     setErr(""); setTalking(true); r.start();
   };
 
+  const onPhone = /Android|iPhone|iPad/i.test(navigator.userAgent);
+  const byText = () => {
+    const t = text.trim();
+    if (!t) { setErr("I-type o sabihin muna ang mensahe, saka pindutin ang I-text."); return; }
+    setErr(""); rec.current?.stop?.();
+    window.location.href = smsLink(numbers, t, /iPhone|iPad/i.test(navigator.userAgent));
+  };
+
   return (
     <>
       <header style={{ display: "flex", gap: 10, alignItems: "center", padding: "10px 14px", borderBottom: "1px solid rgba(255,255,255,.1)" }}>
@@ -199,10 +213,11 @@ function Thread({ thread, user, me, title, onBack, onOpenCase }) {
         <textarea className="ms-in" rows={text.length > 60 || text.includes("\n") ? 3 : 1} value={text} onChange={(e) => setText(e.target.value)} aria-label="Mensahe" placeholder={talking ? "Magsalita na..." : "Mag-type ng mensahe"} style={{ resize: "none" }}
           onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && window.innerWidth > 1024 && !e.nativeEvent.isComposing) send(e); }}
           onPaste={(e) => { const f = e.clipboardData?.files?.[0]; if (f) { e.preventDefault(); choose(f); } }} />
-        <div style={{ display: "flex", gap: 8 }}>
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
           <button type="button" className="ms-btn" onClick={() => pickRef.current.click()}>File</button>
           <button type="button" className="ms-btn ms-back" onClick={() => camRef.current.click()}>Litrato</button>
           {Speech && <button type="button" className="ms-btn" aria-pressed={talking} onClick={talk}>{talking ? "Tapos na" : "Magsalita"}</button>}
+          {onPhone && <button type="button" className="ms-btn" onClick={byText} title="Ipadala bilang text (SMS), para sa walang load o data">I-text</button>}
           <button className="ms-btn main" style={{ marginLeft: "auto" }} disabled={pct !== null}>{pct !== null ? `${pct}%` : "Ipadala"}</button>
         </div>
         <input ref={pickRef} type="file" hidden onChange={(e) => { choose(e.target.files?.[0]); e.target.value = ""; }} />

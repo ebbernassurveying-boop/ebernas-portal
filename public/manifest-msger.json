@@ -1,0 +1,26 @@
+{
+  "id": "/msger",
+  "short_name": "EB Messenger",
+  "name": "EB Bernas Messenger",
+  "description": "Messenger ng E.B. Bernas Land Consultancy",
+  "start_url": "/msger",
+  "scope": "/msger",
+  "display": "standalone",
+  "orientation": "any",
+  "theme_color": "#0c1a29",
+  "background_color": "#0c1a29",
+  "icons": [
+    {
+      "src": "/msger192.png",
+      "type": "image/png",
+      "sizes": "192x192",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/msger512.png",
+      "type": "image/png",
+      "sizes": "512x512",
+      "purpose": "any maskable"
+    }
+  ]
+}

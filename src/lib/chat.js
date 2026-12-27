@@ -1,5 +1,7 @@
 // src/lib/chat.js — lohika ng Messenger (walang Firebase, para madaling i-test)
 export const TEAM = "team";
+/** Nakabukas ba bilang hiwalay na Messenger app (/msger)? */
+export const isMsgerApp = () => typeof window !== "undefined" && /^\/msger\/?$/.test(window.location.pathname);
 export const me_ = (email) => String(email || "").trim().toLowerCase();
 export const safeKey = (email) => me_(email).replace(/[^a-z0-9]/g, "_");
 export const dmId = (a, b) => `dm__${[safeKey(a), safeKey(b)].sort().join("__")}`;
@@ -18,9 +20,20 @@ export const previewOf = (m) => (m.deleted ? "Binura ang mensahe" : m.text || (m
 export function contactsOf(employees, admins, me) {
   const map = new Map();
   admins.forEach((a) => map.set(me_(a.email), { email: me_(a.email), name: a.name }));
-  (employees || []).filter((e) => e.approved && e.email).forEach((e) => map.set(me_(e.email), { email: me_(e.email), name: e.name || e.displayName || e.email }));
+  (employees || []).filter((e) => e.approved && e.email).forEach((e) => map.set(me_(e.email), { email: me_(e.email), name: e.name || e.displayName || e.email, mobile: e.mobile || e.contact_number || map.get(me_(e.email))?.mobile || "" }));
   map.delete(me_(me));
   return [...map.values()].sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** Link na nagbubukas ng Text app ng cellphone, nakalagay na ang number at mensahe.
+    Libre tumanggap ng SMS, kaya aabot kahit walang load o data ang tatanggap. */
+export function smsLink(numbers, body, ios = false) {
+  const nums = [...new Set(numbers.map((n) => String(n || "").replace(/[^\d+]/g, "")).filter((n) => n.length >= 10))].join(",");
+  const text = encodeURIComponent(body);
+  return ios ? `sms:/open?addresses=${nums}&body=${text}` : `sms:${nums}?body=${text}`;
+}
+export function smsNumbers(thread, me, people) {
+  return people.filter((p) => p.mobile && (thread.type !== "dm" || thread.members.includes(p.email))).map((p) => p.mobile);
 }
 
 const bare = (s) => String(s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");

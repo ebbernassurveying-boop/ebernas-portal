@@ -1,4 +1,4 @@
-import { dmId, contactsOf, isUnread, matchMessage, threadTitle, splitLinks, caseId } from "./chat";
+import { dmId, contactsOf, isUnread, matchMessage, threadTitle, splitLinks, caseId, smsLink, smsNumbers } from "./chat";
 test("iisang usapan kahit sino ang nauna", () => { expect(dmId("A@x.com", "b@x.com")).toBe(dmId("B@x.com", "a@x.com")); });
 test("case id: walang / na makakasira sa Firestore", () => { expect(caseId("Ana / Ben — Lot 1")).not.toContain("/"); });
 test("ka-chat: approved lang, walang doble, hindi sarili", () => {
@@ -18,4 +18,10 @@ test("search sa text, pangalan ng file at nagpadala; hindi kasama ang binura", (
 test("pamagat at link", () => {
   expect(threadTitle({ type: "dm", members: ["a@x", "b@x"] }, "a@x", [{ email: "b@x", name: "Ben" }])).toBe("Ben");
   expect(splitLinks("tingnan https://a.b/c ok").filter((x) => x.link)).toEqual([{ s: "https://a.b/c", link: true }]);
+});
+test("I-text: tamang number at mensahe", () => {
+  const p = [{ email: "a@x", mobile: "0917 123-4567" }, { email: "b@x", mobile: "" }, { email: "c@x", mobile: "09181234567" }];
+  expect(smsLink(smsNumbers({ type: "dm", members: ["a@x", "me@x"] }, "me@x", p), "Lot 1 & 2, ok?")).toBe("sms:09171234567?body=Lot%201%20%26%202%2C%20ok%3F");
+  expect(smsLink(smsNumbers({ type: "team", members: ["*"] }, "me@x", p), "x")).toBe("sms:09171234567,09181234567?body=x");
+  expect(smsLink([], "x")).toBe("sms:?body=x");
 });

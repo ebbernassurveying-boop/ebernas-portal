@@ -22,7 +22,7 @@ import logoFull from "./assets/logo-full.webp";
 import logoMark from "./assets/logo-mark.webp";
 import Messenger, { caseThread } from "./components/chat/Messenger";
 import { listenThreads } from "./lib/chatStore";
-import { contactsOf, isUnread, threadTitle } from "./lib/chat";
+import { contactsOf, isUnread, threadTitle, isMsgerApp } from "./lib/chat";
 import UpdateNotice from "./components/update/UpdateNotice";
 import LotMapPage from "./components/lotmap/LotMapPage";
 import { firestoreLotStore } from "./lib/lotStore";
@@ -4068,7 +4068,7 @@ export default function EBBernasPortal() {
   const [showChangePw, setShowChangePw] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   // Splash intro — isang beses bawat page load (session state, hindi localStorage).
-  const [showSplash, setShowSplash] = useState(true);
+  const [showSplash, setShowSplash] = useState(() => !isMsgerApp());
 
   const [currentUser, setCurrentUser] = useState(() => {
     try {
@@ -4256,7 +4256,7 @@ export default function EBBernasPortal() {
       // Abiso kapag may bago at hindi nakatingin sa portal
       if (known && document.hidden && "Notification" in window && Notification.permission === "granted") {
         list.filter((t) => isUnread(t, myEmail) && t.lastAt > (known.get(t.id) || 0)).forEach((t) => {
-          const title = threadTitle(t, myEmail, peopleRef.current), opt = { body: `${t.lastByName}: ${t.lastText}`, tag: t.id, icon: "logo192.png" };
+          const title = threadTitle(t, myEmail, peopleRef.current), opt = { body: `${t.lastByName}: ${t.lastText}`, tag: t.id, icon: isMsgerApp() ? "/msger192.png" : "logo192.png", data: { msger: isMsgerApp() } };
           // Sa Android, sa service worker lang pinapayagan ang abiso
           if (navigator.serviceWorker?.controller) navigator.serviceWorker.ready.then((reg) => reg.showNotification(title, opt)).catch(() => {});
           else { try { new Notification(title, opt); } catch { /* hindi suportado */ } }
@@ -4283,6 +4283,27 @@ export default function EBBernasPortal() {
   const SUPER_ADMIN_EMAIL = "e.b.bernassurveying@gmail.com";
   const isAdmin = currentUser.role === "admin" || currentUser.email === SUPER_ADMIN_EMAIL;
   const isAgent = currentUser.role === "agent";
+
+  // ── HIWALAY NA MESSENGER APP (/msger): walang portal, usapan lang ──
+  if (isMsgerApp()) return (
+    <div className="msapp">
+      <style>{`
+        .msapp { height:100vh; height:100dvh; display:flex; flex-direction:column; background:#0c1a29; color:#eaf1f8; font-family:'Sora',sans-serif; padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom); }
+        .msapp *, .msapp *::before { box-sizing:border-box; margin:0; }
+        .msapp-top { display:flex; align-items:center; gap:10px; padding:8px 12px; }
+        .msapp .ms { flex:1; height:auto; min-height:0; padding:0 8px 8px; }
+        .msapp .ms-pane { min-height:0; }
+      `}</style>
+      <UpdateNotice />
+      <header className="msapp-top">
+        <img src={logoMark} alt="" style={{ height: 32 }} />
+        <p style={{ flex: 1, minWidth: 0, fontSize: 14, fontWeight: 700, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{currentUser.displayName}{!isOnline && <span style={{ color: "#fbbf24" }}> (offline)</span>}</p>
+        <button onClick={handleLogout} style={{ minHeight: 42, padding: "8px 14px", borderRadius: 12, border: "1px solid rgba(255,255,255,.16)", background: "none", color: "#eaf1f8", font: "inherit", fontSize: 13 }}>Logout</button>
+      </header>
+      {isAgent ? <p style={{ padding: 20, fontSize: 14 }}>Para sa staff lang ang Messenger.</p>
+        : <Messenger user={currentUser} people={people} threads={threads} error={chatError} caseStore={caseStore} start={null} onOpenCase={null} />}
+    </div>
+  );
   const agentName = (currentUser.displayName || currentUser.name || "").trim();
 
   // Agent: makikita LANG ang sariling clients — mula sa cases (naka-tag) AT sa
