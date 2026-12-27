@@ -65,3 +65,14 @@ self.addEventListener('fetch', (event) => {
     })
   );
 });
+
+// Pagpindot sa abiso ng Messenger: buksan ang portal sa Messenger
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
+      if (list.length) { list[0].postMessage({ open: 'chat' }); return list[0].focus(); }
+      return self.clients.openWindow('./?open=chat');
+    })
+  );
+});

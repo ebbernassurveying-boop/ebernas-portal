@@ -25,5 +25,19 @@
   "display": "standalone",
   "orientation": "any",
   "theme_color": "#0c1a29",
-  "background_color": "#0c1a29"
+  "background_color": "#0c1a29",
+  "id": "/",
+  "shortcuts": [
+    {
+      "name": "Messenger",
+      "url": "./?open=chat",
+      "icons": [
+        {
+          "src": "logo192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    }
+  ]
 }

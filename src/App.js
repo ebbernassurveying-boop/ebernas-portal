@@ -20,6 +20,9 @@ import { DenrContext, DenrStatusCard } from "./components/denr/DenrOffice";
 import { runSheetSync, metaRef, SYNC_EVERY_MIN } from "./lib/sheetSync";
 import logoFull from "./assets/logo-full.webp";
 import logoMark from "./assets/logo-mark.webp";
+import Messenger, { caseThread } from "./components/chat/Messenger";
+import { listenThreads } from "./lib/chatStore";
+import { contactsOf, isUnread, threadTitle } from "./lib/chat";
 import UpdateNotice from "./components/update/UpdateNotice";
 import LotMapPage from "./components/lotmap/LotMapPage";
 import { firestoreLotStore } from "./lib/lotStore";
@@ -1770,6 +1773,7 @@ function DashboardPage({ client: clientProp, caseStore, setCaseStore, currentUse
       </div>
 
       <div style={{ display: "flex", flexDirection: "column", gap: 22 }}>
+        {currentUser?.role !== "agent" && denrCtx.onChat && <button className="btn-outline" style={{ minHeight: 42 }} onClick={() => denrCtx.onChat(client)}>💬 Usapan ng team tungkol dito</button>}
         {isApprovalCaseType(data) && <DenrStatusCard key={client} caseKey={client} data={data} item={denrItem(client, data)} onSave={denrCtx.onUpdate} />}
         <ApprovalTrackerCard client={client} data={data} setCaseStore={setCaseStore} isAdmin={isAdmin} />
         <ClientSmsCard client={client} data={data} currentUser={currentUser} />
@@ -4056,7 +4060,7 @@ function MyProfilePage({ currentUser, onUpdate }) {
 
 // ── MAIN APP ──────────────────────────────────────────────────────────────────
 export default function EBBernasPortal() {
-  const [activeMenu, setActiveMenu] = useState("overview");
+  const [activeMenu, setActiveMenu] = useState(() => (new URLSearchParams(window.location.search).get("open") === "chat" ? "chat" : "overview"));
   const [selectedClient, setSelectedClient] = useState("");
   const [search, setSearch] = useState("");
   const [clientCategory, setClientCategory] = useState("all"); // "all" | "approval" | "field"
@@ -4197,7 +4201,7 @@ export default function EBBernasPortal() {
   // ── DENR MONITORING: buod + pop-up pagbukas ng portal ──
   const updateDenr = async (key, form) => setCaseStore((p) => ({ ...p, [key]: applyDenrUpdate(p[key], form) }));
   const denrSummary = useMemo(() => buildDenrSummary(caseStore), [caseStore]);
-  const denrContext = useMemo(() => ({ caseStore, onUpdate: updateDenr }), [caseStore]); // eslint-disable-line react-hooks/exhaustive-deps
+  const denrContext = useMemo(() => ({ caseStore, onUpdate: updateDenr, onChat: (key) => openChat(caseThread(key)) }), [caseStore]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── GOOGLE SHEET AUTO-SYNC ("ALL SUBMITTED" → portal) ──
   // Pagbukas ng portal at kada SYNC_EVERY_MIN minuto. Isa lang ang aktwal na
@@ -4237,6 +4241,40 @@ export default function EBBernasPortal() {
     if (snoozeToday) { try { localStorage.setItem("denr_alert_snooze", todayKey); } catch { /* private mode */ } }
     setDenrAlertClosed(true);
   };
+
+  // ── MESSENGER: mga usapan, bilang ng hindi pa nababasa, at abiso ──
+  const [threads, setThreads] = useState([]);
+  const [chatError, setChatError] = useState("");
+  const [chatStart, setChatStart] = useState(null);
+  const myEmail = currentUser?.email || "", staffUser = !!currentUser && currentUser.role !== "agent";
+  const people = useMemo(() => contactsOf(allEmployees, ADMIN_ACCOUNTS, myEmail), [allEmployees, myEmail]);
+  const peopleRef = useRef(people); peopleRef.current = people;
+  useEffect(() => {
+    if (!staffUser || !myEmail) return undefined;
+    let known = null;
+    return listenThreads(myEmail, (list) => {
+      // Abiso kapag may bago at hindi nakatingin sa portal
+      if (known && document.hidden && "Notification" in window && Notification.permission === "granted") {
+        list.filter((t) => isUnread(t, myEmail) && t.lastAt > (known.get(t.id) || 0)).forEach((t) => {
+          const title = threadTitle(t, myEmail, peopleRef.current), opt = { body: `${t.lastByName}: ${t.lastText}`, tag: t.id, icon: "logo192.png" };
+          // Sa Android, sa service worker lang pinapayagan ang abiso
+          if (navigator.serviceWorker?.controller) navigator.serviceWorker.ready.then((reg) => reg.showNotification(title, opt)).catch(() => {});
+          else { try { new Notification(title, opt); } catch { /* hindi suportado */ } }
+        });
+      }
+      known = new Map(list.map((t) => [t.id, t.lastAt || 0]));
+      setThreads(list); setChatError("");
+    }, (e) => setChatError(e?.code || "error"));
+  }, [myEmail, staffUser]);
+  useEffect(() => {
+    const sw = navigator.serviceWorker;
+    if (!sw) return undefined;
+    const go = (e) => { if (e.data?.open === "chat") setActiveMenu("chat"); };
+    sw.addEventListener("message", go);
+    return () => sw.removeEventListener("message", go);
+  }, []);
+  const unread = threads.filter((t) => isUnread(t, myEmail)).length;
+  const openChat = (start) => { setChatStart(start || null); setActiveMenu("chat"); setSidebarOpen(false); if ("Notification" in window && Notification.permission === "default") Notification.requestPermission().catch(() => {}); };
 
   if (showSplash) return <SplashScreen onDone={() => setShowSplash(false)} />;
 
@@ -4287,6 +4325,7 @@ export default function EBBernasPortal() {
   ] : [
     { id: "overview", label: "🏢 Overview" },
     { id: "denr", label: `🏛️ DENR Monitoring${denrSummary.action.length ? ` (${denrSummary.action.length})` : ""}` },
+    { id: "chat", label: `💬 Messenger${unread ? ` (${unread})` : ""}` },
     { id: "lotmap", label: "🗺️ Lot Map" },
     { id: "schedule", label: "📅 Schedule" },
     { id: "dashboard", label: "📁 Client Dashboard" },
@@ -4295,7 +4334,7 @@ export default function EBBernasPortal() {
     //   { id: "documents", label: "Documents & Folders" }, ← walang totoong upload
     // Ang totoong file upload ay nasa Client Dashboard.
     { id: "checklist", label: "✅ Checklist Tracker" },
-    { id: "messaging", label: "💬 Client Messaging" },
+    { id: "messaging", label: "📲 Mag-text (SMS)" },
     { id: "newcase", label: "➕ Create New Case" },
     { id: "forms", label: "📋 Forms Generator" },
     { id: "birtax", label: "🧮 BIR Tax Calculator" },
@@ -4312,11 +4351,11 @@ export default function EBBernasPortal() {
 
   const setMenu = (m) => { setActiveMenu(m); setSidebarOpen(false); };
   // Pinasimpleng menu: ang pang-araw-araw lang ang laging nakikita; ang iba ay nasa "Iba pang tools"
-  const DAILY = ["overview", "denr", "lotmap", "activity", "schedule", "dashboard", "newcase", "forms"];
+  const DAILY = ["overview", "chat", "denr", "lotmap", "activity", "schedule", "dashboard", "newcase", "forms"];
   const mainMenus = isAgent ? menus : DAILY.map((id) => menus.find((m) => m.id === id)).filter(Boolean);
   const moreMenus = isAgent ? [] : menus.filter((m) => !DAILY.includes(m.id));
   const navButton = (m) => (
-    <button key={m.id} onClick={() => setMenu(m.id)} className={`nav-btn ${activeMenu === m.id ? "active" : ""}`}>
+    <button key={m.id} onClick={() => (m.id === "chat" ? openChat() : setMenu(m.id))} className={`nav-btn ${activeMenu === m.id ? "active" : ""}`}>
       {m.label}
     </button>
   );
@@ -4671,6 +4710,7 @@ export default function EBBernasPortal() {
             {activeMenu === "admin" && isAdmin && <EmployeeManager currentUser={currentUser} />}
             {activeMenu === "finance" && isAdmin && <FinancePage isAdmin={isAdmin} currentUser={currentUser} globalEmployees={allEmployeesMerged} schedules={schedules} />}
             {activeMenu === "qrscan" && isAdmin && <QRAttendancePage globalEmployees={allEmployeesMerged} isAdmin={isAdmin} />}
+            {activeMenu === "chat" && !isAgent && <Messenger user={currentUser} people={people} threads={threads} error={chatError} caseStore={caseStore} start={chatStart} onOpenCase={openCase} />}
             {activeMenu === "lotmap" && !isAgent && <LotMapPage store={firestoreLotStore} caseStore={caseStore} isAdmin={isAdmin} onOpenCase={openCase} />}
             {activeMenu === "activity" && isAdmin && <ActivityPage caseStore={caseStore} onOpenCase={openCase} />}
             {activeMenu === "import" && isAdmin && <ImportPage caseStore={caseStore} isAdmin={isAdmin} setActiveMenu={setMenu} />}
