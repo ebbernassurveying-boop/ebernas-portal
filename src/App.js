@@ -21,7 +21,10 @@ import { runSheetSync, metaRef, SYNC_EVERY_MIN } from "./lib/sheetSync";
 import logoFull from "./assets/logo-full.webp";
 import logoMark from "./assets/logo-mark.webp";
 import Messenger, { caseThread } from "./components/chat/Messenger";
-import { listenThreads } from "./lib/chatStore";
+import { listenThreads, sendMessage, threadFor, postReminder, postAsPortal, directThread } from "./lib/chatStore";
+import SchedAlarm from "./components/chat/SchedAlarm";
+import { schedText, schedChanged, dueReminders, schedCard, ALARMS } from "./lib/schedChat";
+import { denrEvents, denrUpdateText, sheetDigest } from "./lib/denrCalendar";
 import { contactsOf, isUnread, threadTitle, isMsgerApp } from "./lib/chat";
 import UpdateNotice from "./components/update/UpdateNotice";
 import LotMapPage from "./components/lotmap/LotMapPage";
@@ -2085,11 +2088,18 @@ function DocumentsPage({ client, isAdmin }) {
 // ── SCHEDULE PAGE ─────────────────────────────────────────────────────────────
 // Map surveyType → caseType for auto-case creation
 
-function SchedulePage({ schedules, setSchedules, caseStore, setCaseStore, setActiveMenu, setSelectedClient, globalEmployees = [], isAgent = false, currentUser = null }) {
+const SCHED_CHAT = "ebernas_sched_chat";
+const emptySched = () => {
+  let chatTo = "team";
+  try { chatTo = localStorage.getItem(SCHED_CHAT) || "team"; } catch { /* private mode */ }
+  return { title: "", client: "", type: "Survey", surveyType: "", lotNo: "", date: "", time: "", location: "", contact: "", remarks: "", assignedEmployees: [], chatTo, alarm: "60", eve: true };
+};
+
+function SchedulePage({ onOpenCase, chatGroups = [], schedules, setSchedules, caseStore, setCaseStore, setActiveMenu, setSelectedClient, globalEmployees = [], isAgent = false, currentUser = null }) {
   const scheduleAgentName = (currentUser?.displayName || currentUser?.name || "").trim();
   const [showAdd, setShowAdd] = useState(false);
   const [filter, setFilter] = useState("All");
-  const [form, setForm] = useState({ title: "", client: "", type: "Survey", surveyType: "", lotNo: "", date: "", time: "", location: "", contact: "", remarks: "", assignedEmployees: [] });
+  const [form, setForm] = useState(emptySched());
   const [selectedSchedule, setSelectedSchedule] = useState(null);
   const [editingId, setEditingId] = useState(null);
   const [showCreateModal, setShowCreateModal] = useState(false);
@@ -2119,22 +2129,35 @@ function SchedulePage({ schedules, setSchedules, caseStore, setCaseStore, setAct
   };
 
   const openEdit = (s) => {
-    setForm({ title: s.title, client: s.client, type: s.type, date: s.date, time: s.time, location: s.location, contact: s.contact || "", remarks: s.remarks, surveyType: s.surveyType || "", lotNo: s.lotNo || "", assignedEmployees: s.assignedEmployees || [] });
+    setForm({ title: s.title, client: s.client, type: s.type, date: s.date, time: s.time, location: s.location, contact: s.contact || "", remarks: s.remarks, surveyType: s.surveyType || "", lotNo: s.lotNo || "", assignedEmployees: s.assignedEmployees || [], chatTo: s.chatTo || "team", alarm: s.alarm || "60", eve: s.eve !== false });
     setEditingId(s.id);
     setShowAdd(true);
     setSelectedSchedule(null);
   };
 
+  // Kusang ipinapadala sa Messenger ang bago, binago, at kinanselang schedule
+  const chatOf = (to) => (to === "none" || to === "assigned" || to === "team" || !to || isAgent || schedules.some((x) => x.chatTo === to) || chatGroups.some((g) => g.id === to) ? to : "team");
+  const postSched = (kind, s) => {
+    if (s.chatTo === "none" || !currentUser) return;
+    const msg = { text: schedText(kind, s, employees), sched: kind === "cancelled" ? null : schedCard(s) };
+    const me = currentUser.email.toLowerCase();
+    const to = !isAgent && s.chatTo === "assigned" ? [...new Set((s.assignedEmployees || []).map((x) => String(x).toLowerCase()))].filter((x) => x !== me).map((x) => directThread(me, x)) : [threadFor(isAgent ? "team" : s.chatTo)];
+    to.forEach((t) => sendMessage(t, currentUser, msg));
+  };
   const saveScheduleEntry = async () => {
     if ((!form.title.trim() && !form.lotNo.trim()) || !form.date) return;
     const assigned = form.assignedEmployees || [];
     if (editingId) {
-      await setSchedules(p => p.map(s => s.id === editingId ? { ...s, ...form } : s));
+      const before = schedules.find((x) => x.id === editingId);
+      await setSchedules(p => p.map(s => s.id === editingId ? { ...s, ...form, by: s.by || currentUser?.email || "" } : s));
+      if (before && !before.done && (schedChanged(before, form) || (before.chatTo || "team") !== form.chatTo)) postSched("changed", form);
       setEditingId(null);
     } else {
       // Kapag agent ang gumawa, i-tag sa kaniya para makita niya (hindi OCCUPIED)
       const agentTag = isAgent && scheduleAgentName ? { agent: scheduleAgentName } : {};
-      await setSchedules(p => [...p, { ...form, ...agentTag, id: Date.now(), done: false }]);
+      const toChat = { ...form, chatTo: chatOf(form.chatTo), by: currentUser?.email || "" };
+      await setSchedules(p => [...p, { ...toChat, ...agentTag, id: Date.now(), done: false }]);
+      postSched("new", toChat);
       // Agent: gumawa ng case (naka-tag sa kaniya) para lumabas sa Client Dashboard niya
       if (isAgent && scheduleAgentName && form.client && form.client.trim()) {
         const caseKey = makeCaseKey(form.client, form.lotNo);
@@ -2185,7 +2208,7 @@ function SchedulePage({ schedules, setSchedules, caseStore, setCaseStore, setAct
       setSmsStatus(allOk && toNotify.length > 0 ? "sent" : toNotify.length === 0 ? "no_number" : "error");
       setTimeout(() => setSmsStatus(""), 4000);
     }
-    setForm({ title: "", client: "", type: "Survey", surveyType: "", lotNo: "", date: "", time: "", location: "", contact: "", remarks: "", assignedEmployees: [] });
+    setForm(emptySched());
     setShowAdd(false);
     // Telegram notification
     if (!editingId) {
@@ -2281,6 +2304,8 @@ function SchedulePage({ schedules, setSchedules, caseStore, setCaseStore, setAct
     }
   };
   const deleteSchedule = (id) => {
+    const gone = schedules.find((x) => x.id === id);
+    if (gone && !gone.done && gone.date >= today) postSched("cancelled", gone);
     setSchedules(p => p.filter(s => s.id !== id));
     if (selectedSchedule?.id === id) setSelectedSchedule(null);
   };
@@ -2353,6 +2378,13 @@ function SchedulePage({ schedules, setSchedules, caseStore, setCaseStore, setAct
     return d.getMonth() === calMonth && d.getFullYear() === calYear;
   });
 
+  // DENR sa calendar: galing sa mga case, kaya kusang sumusunod sa update
+  const [showDenr, setShowDenr] = useState(true);
+  const [denrDay, setDenrDay] = useState("");
+  const denrByDay = useMemo(() => { const m = new Map(); denrEvents(caseStore).forEach((e) => m.set(e.date, [...(m.get(e.date) || []), e])); return m; }, [caseStore]);
+  const denrMonth = `${calYear}-${String(calMonth + 1).padStart(2, "0")}`;
+  const denrList = !showDenr ? [] : denrDay ? denrByDay.get(denrDay) || [] : [...denrByDay].filter(([d]) => d.startsWith(denrMonth)).flatMap(([, l]) => l).filter((e) => e.due && e.date >= today);
+  const schedName = (s) => s.title || [s.client, s.lotNo && `Lot ${s.lotNo}`].filter(Boolean).join(", ") || s.type;
   const getDaySchedules = (day) => schedulesThisMonth.filter(s => new Date(s.date).getDate() === day);
 
   const inputSt = { background: "rgba(0,0,0,0.15)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 10, padding: "8px 12px", fontSize: 12, color: "#eaf1f8", fontFamily: "inherit", outline: "none", width: "100%" };
@@ -2596,16 +2628,35 @@ function SchedulePage({ schedules, setSchedules, caseStore, setCaseStore, setAct
                 {dayScheds.slice(0,2).map(s => {
                   const mask = isAgent && !isOwnSched(s); // ibang client → OCCUPIED
                   return (
-                  <div key={s.id} onClick={() => !mask && setSelectedSchedule(s)}
+                  <div key={s.id} onClick={(e) => { e.stopPropagation(); if (!mask) setSelectedSchedule(s); }}
                     style={{ fontSize: 9, borderRadius: 4, padding: "2px 4px", marginBottom: 2, background: mask ? "rgba(251,113,133,0.18)" : typeColor(s.type) + "22", color: mask ? "#fb7185" : typeColor(s.type), fontWeight: 600, overflow: "hidden", whiteSpace: "nowrap", textOverflow: "ellipsis", cursor: mask ? "default" : "pointer" }}>
-                    {mask ? "🔴 OCCUPIED" : `${typeIcon(s.type)} ${s.title}`}
+                    {mask ? "🔴 OCCUPIED" : `${typeIcon(s.type)} ${schedName(s)}`}
                   </div>
                   );
                 })}
-                {dayScheds.length > 2 && <p style={{ fontSize: 9, color: "rgba(222,234,246,0.4)", cursor: "pointer" }} onClick={() => { const s = dayScheds[2]; if (!(isAgent && !isOwnSched(s))) setSelectedSchedule(s); }}>+{dayScheds.length-2} more</p>}
+                {dayScheds.length > 2 && <p style={{ fontSize: 9, color: "rgba(222,234,246,0.4)", cursor: "pointer" }} onClick={(e) => { e.stopPropagation(); const s = dayScheds[2]; if (!(isAgent && !isOwnSched(s))) setSelectedSchedule(s); }}>+{dayScheds.length-2} more</p>}
+                {showDenr && denrByDay.has(dayStr) && (() => { const l = denrByDay.get(dayStr), due = l.some((e) => e.due), on = denrDay === dayStr; return (
+                  <button type="button" aria-pressed={on} title={l.map((e) => `${e.key}: ${e.text}`).join("\n")} onClick={(e) => { e.stopPropagation(); setDenrDay(on ? "" : dayStr); }}
+                    style={{ display: "block", width: "100%", textAlign: "left", fontFamily: "inherit", fontSize: 10, fontWeight: 700, borderRadius: 4, padding: "3px 4px", cursor: "pointer", border: on ? "1px solid #fff" : "1px solid transparent", background: due ? "rgba(251,191,36,0.2)" : "rgba(56,189,248,0.16)", color: due ? "#fbbf24" : "#7dd3fc", overflow: "hidden", whiteSpace: "nowrap", textOverflow: "ellipsis" }}>
+                    DENR {l.length}</button>); })()}
               </div>
             );
           })}
+        </div>
+        <div style={{ marginTop: 14 }}>
+          <label style={{ display: "inline-flex", gap: 8, alignItems: "center", minHeight: 40, fontSize: 13, cursor: "pointer" }}><input type="checkbox" checked={showDenr} onChange={(e) => { setShowDenr(e.target.checked); setDenrDay(""); }} style={{ width: 18, height: 18 }} />Ipakita ang DENR (CENRO at Region). Dilaw ang may kailangang gawin.</label>
+          {showDenr && (denrList.length > 0 || denrDay) && (
+            <section aria-live="polite" style={{ marginTop: 6, padding: "12px 14px", borderRadius: 12, background: "rgba(0,0,0,0.18)" }}>
+              <p style={{ fontSize: 14, fontWeight: 700, marginBottom: 6 }}>{denrDay ? `DENR, ${fmtDate(denrDay)}` : "DENR na kailangang i-follow up ngayong buwan"}</p>
+              {denrList.slice(0, 40).map((e) => (
+                <div key={e.id} style={{ display: "flex", gap: 10, alignItems: "center", padding: "8px 0", borderTop: "1px solid rgba(255,255,255,0.08)" }}>
+                  <div style={{ flex: 1, minWidth: 0, fontSize: 13 }}><b style={{ overflowWrap: "anywhere" }}>{e.key}</b>
+                    <p style={{ color: e.due ? "#fbbf24" : "rgba(222,234,246,0.75)" }}>{!denrDay && `${fmtDate(e.date)}: `}{e.text}</p></div>
+                  {onOpenCase && <button type="button" className="btn-outline" style={{ minHeight: 40, flexShrink: 0 }} onClick={() => onOpenCase(e.key)}>Buksan</button>}
+                </div>))}
+              {denrList.length > 40 && <p style={{ fontSize: 13 }}>at {denrList.length - 40} pa</p>}
+            </section>
+          )}
         </div>
       </Card>
 
@@ -2614,7 +2665,7 @@ function SchedulePage({ schedules, setSchedules, caseStore, setCaseStore, setAct
         <Card>
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 16 }}>
             <div><p className="eyebrow">{editingId ? "Edit Entry" : "New Entry"}</p><h3 className="section-title">{editingId ? "Edit Schedule" : "Add Schedule"}</h3></div>
-            <button onClick={() => { setShowAdd(false); setEditingId(null); setForm({ title: "", client: "", type: "Survey", surveyType: "", lotNo: "", date: "", time: "", location: "", contact: "", remarks: "", assignedEmployees: [] }); }} className="btn-outline" style={{ fontSize: 12 }}>✕ Cancel</button>
+            <button onClick={() => { setShowAdd(false); setEditingId(null); setForm(emptySched()); }} className="btn-outline" style={{ fontSize: 12 }}>✕ Cancel</button>
           </div>
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
             <input value={form.lotNo} onChange={(e) => setForm(p => ({ ...p, lotNo: e.target.value }))} placeholder="Lot No. *" style={inputSt} />
@@ -2683,6 +2734,28 @@ function SchedulePage({ schedules, setSchedules, caseStore, setCaseStore, setAct
             </div>
           )}
 
+          <label style={{ display: "flex", gap: 10, alignItems: "center", minHeight: 42, marginTop: 14, fontSize: 13, fontWeight: 700, cursor: "pointer" }}>
+            <input type="checkbox" checked={form.eve !== false} onChange={(e) => { const v = e.target.checked; setForm(p => ({ ...p, eve: v })); }} style={{ width: 20, height: 20 }} />Alarm the night before, 7:00 PM</label>
+          <label style={{ display: "block", marginTop: 6, fontSize: 13, fontWeight: 700 }}>Alarm on the day
+            <select value={form.alarm || "60"} onChange={(e) => { const v = e.target.value; setForm(p => ({ ...p, alarm: v })); }} style={{ ...inputSt, marginTop: 6, minHeight: 42 }}>
+              {ALARMS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+            </select>
+            {!form.time && form.alarm !== "none" && <span style={{ display: "block", marginTop: 4, fontSize: 12, fontWeight: 400, color: "#fbbf24" }}>Lagyan ng oras ang sked para tumunog ang alarm sa mismong araw.</span>}
+          </label>
+          {!isAgent && (
+            <label style={{ display: "block", marginTop: 14, fontSize: 13, fontWeight: 700 }}>Send to Messenger
+              <select value={chatOf(form.chatTo) || "team"} onChange={(e) => { const v = e.target.value; setForm(p => ({ ...p, chatTo: v })); try { localStorage.setItem(SCHED_CHAT, v); } catch { /* private mode */ } }} style={{ ...inputSt, marginTop: 6, minHeight: 42 }}>
+                <option value="team">Whole team</option>
+                <option value="assigned">Assigned people only (private)</option>
+                {chatGroups.map((g) => <option key={g.id} value={g.id}>{g.title}</option>)}
+                {form.chatTo && !["team", "none", "assigned"].includes(form.chatTo) && !chatGroups.some((g) => g.id === form.chatTo) && <option value={form.chatTo}>Another group</option>}
+                <option value="none">Don't send</option>
+              </select>
+              {form.chatTo === "assigned" && !(form.assignedEmployees || []).length && <span style={{ display: "block", marginTop: 4, fontSize: 12, fontWeight: 400, color: "#fbbf24" }}>Pumili muna sa itaas kung sino ang naka-assign.</span>}
+              {!chatGroups.length && <span style={{ display: "block", marginTop: 4, fontSize: 12, fontWeight: 400 }}>Para may mapiling group: Messenger, New chat, + New group.</span>}
+            </label>
+          )}
+
           {/* SMS Status */}
           {smsStatus && (
             <div style={{ marginTop: 8, padding: "10px 14px", borderRadius: 12, fontSize: 12, fontWeight: 600,
@@ -2725,7 +2798,7 @@ function SchedulePage({ schedules, setSchedules, caseStore, setCaseStore, setAct
                   style={{ display: "flex", alignItems: "center", gap: 12, borderRadius: 14, border: selectedSchedule?.id === s.id ? `1.5px solid ${typeColor(s.type)}` : `1px solid ${typeColor(s.type)}33`, background: selectedSchedule?.id === s.id ? `${typeColor(s.type)}18` : `${typeColor(s.type)}0a`, padding: "12px 16px", cursor: "pointer", transition: "all 0.15s" }}>
                   <span style={{ fontSize: 18 }}>{typeIcon(s.type)}</span>
                   <div style={{ flex: 1 }}>
-                    <p style={{ fontWeight: 700, fontSize: 13 }}>{s.title}</p>
+                    <p style={{ fontWeight: 700, fontSize: 13 }}>{schedName(s)}</p>
                     <p style={{ fontSize: 11, color: "rgba(222,234,246,0.5)", marginTop: 2 }}>
                       📅 {fmtDate(s.date)}{s.time && " · ⏰ " + s.time}{s.client && " · 👤 " + s.client}
                     </p>
@@ -2746,7 +2819,7 @@ function SchedulePage({ schedules, setSchedules, caseStore, setCaseStore, setAct
                   style={{ display: "flex", alignItems: "center", gap: 12, borderRadius: 14, border: "1px solid rgba(255,255,255,0.06)", background: "rgba(0,0,0,0.08)", padding: "10px 16px", opacity: 0.55, cursor: "pointer" }}>
                   <span style={{ fontSize: 16 }}>{typeIcon(s.type)}</span>
                   <div style={{ flex: 1 }}>
-                    <p style={{ fontWeight: 600, fontSize: 12, textDecoration: "line-through" }}>{s.title}</p>
+                    <p style={{ fontWeight: 600, fontSize: 12, textDecoration: "line-through" }}>{schedName(s)}</p>
                     <p style={{ fontSize: 10, color: "rgba(222,234,246,0.4)", marginTop: 1 }}>{fmtDate(s.date)}{s.client && " · " + s.client}</p>
                   </div>
                 </div>
@@ -4199,7 +4272,13 @@ export default function EBBernasPortal() {
   };
 
   // ── DENR MONITORING: buod + pop-up pagbukas ng portal ──
-  const updateDenr = async (key, form) => setCaseStore((p) => ({ ...p, [key]: applyDenrUpdate(p[key], form) }));
+  const updateDenr = async (key, form) => {
+    const before = caseStore[key];
+    await setCaseStore((p) => ({ ...p, [key]: applyDenrUpdate(p[key], form) }));
+    const text = denrUpdateText(key, before, applyDenrUpdate(before, form));
+    if (text && currentUser) sendMessage(threadFor("team"), currentUser, { text });
+  };
+  const denrDates = useMemo(() => denrEvents(caseStore), [caseStore]);
   const denrSummary = useMemo(() => buildDenrSummary(caseStore), [caseStore]);
   const denrContext = useMemo(() => ({ caseStore, onUpdate: updateDenr, onChat: (key) => openChat(caseThread(key)) }), [caseStore]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -4216,7 +4295,9 @@ export default function EBBernasPortal() {
     sheetSyncBusy.current = true;
     if (force) setSheetSyncRunning(true);
     try {
-      await runSheetSync(caseStoreRef.current, { by: currentUser?.email || "", force });
+      const done = await runSheetSync(caseStoreRef.current, { by: currentUser?.email || "", force });
+      const text = sheetDigest(done?.recent || []);
+      if (text) postAsPortal("Google Sheet", text);
     } catch (e) {
       console.warn("Google Sheet sync:", e?.message || e);
     } finally {
@@ -4273,6 +4354,16 @@ export default function EBBernasPortal() {
     sw.addEventListener("message", go);
     return () => sw.removeEventListener("message", go);
   }, []);
+  // Paalala ng schedule sa Messenger: gabi bago (5 PM) at umaga (5 AM), basta may nakabukas na app
+  useEffect(() => {
+    if (!staffUser) return undefined;
+    const run = () => dueReminders(schedules, allEmployees, Date.now(), denrDates)
+      .filter((x) => x.chat === "team" || threads.some((t) => t.id === x.chat)).forEach(postReminder);
+    const first = setTimeout(run, 8000), every = setInterval(run, 5 * 60 * 1000);
+    return () => { clearTimeout(first); clearInterval(every); };
+  }, [staffUser, schedules, allEmployees, threads, denrDates]);
+  const todayISO = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Manila" });
+  const dueToday = schedules.filter((s) => !s.done && s.date === todayISO).length + denrDates.filter((e) => e.due && e.date === todayISO).length;
   const unread = threads.filter((t) => isUnread(t, myEmail)).length;
   const openChat = (start) => { setChatStart(start || null); setActiveMenu("chat"); setSidebarOpen(false); if ("Notification" in window && Notification.permission === "default") Notification.requestPermission().catch(() => {}); };
 
@@ -4285,8 +4376,10 @@ export default function EBBernasPortal() {
   const isAgent = currentUser.role === "agent";
 
   // ── HIWALAY NA MESSENGER APP (/msger): walang portal, usapan lang ──
+  const alarm = !isAgent && <SchedAlarm schedules={schedules} employees={allEmployees} email={currentUser.email} isAdmin={isAdmin} groups={threads.filter((t) => t.type === "group").map((t) => t.id).join(",")} />;
   if (isMsgerApp()) return (
     <div className="msapp">
+      {alarm}
       <style>{`
         .msapp { height:100vh; height:100dvh; display:flex; flex-direction:column; background:#0c1a29; color:#eaf1f8; font-family:'Sora',sans-serif; padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom); }
         .msapp *, .msapp *::before { box-sizing:border-box; margin:0; }
@@ -4300,7 +4393,7 @@ export default function EBBernasPortal() {
         <p style={{ flex: 1, minWidth: 0, fontSize: 14, fontWeight: 700, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{currentUser.displayName}{!isOnline && <span style={{ color: "#fbbf24" }}> (offline)</span>}</p>
         <button onClick={handleLogout} style={{ minHeight: 42, padding: "8px 14px", borderRadius: 12, border: "1px solid rgba(255,255,255,.16)", background: "none", color: "#eaf1f8", font: "inherit", fontSize: 13 }}>Logout</button>
       </header>
-      {isAgent ? <p style={{ padding: 20, fontSize: 14 }}>Para sa staff lang ang Messenger.</p>
+      {isAgent ? <p style={{ padding: 20, fontSize: 14 }}>Messenger is for staff only.</p>
         : <Messenger user={currentUser} people={people} threads={threads} error={chatError} caseStore={caseStore} start={null} onOpenCase={null} />}
     </div>
   );
@@ -4340,7 +4433,7 @@ export default function EBBernasPortal() {
 
   const menus = isAgent ? [
     // Restricted menu para sa agent
-    { id: "schedule", label: "📅 Schedule" },
+    { id: "schedule", label: `📅 Schedule${dueToday && !isAgent ? ` (${dueToday})` : ""}` },
     { id: "dashboard", label: "📁 Client Dashboard" },
     { id: "profile", label: "👤 My Profile" },
   ] : [
@@ -4348,7 +4441,7 @@ export default function EBBernasPortal() {
     { id: "denr", label: `🏛️ DENR Monitoring${denrSummary.action.length ? ` (${denrSummary.action.length})` : ""}` },
     { id: "chat", label: `💬 Messenger${unread ? ` (${unread})` : ""}` },
     { id: "lotmap", label: "🗺️ Lot Map" },
-    { id: "schedule", label: "📅 Schedule" },
+    { id: "schedule", label: `📅 Schedule${dueToday && !isAgent ? ` (${dueToday})` : ""}` },
     { id: "dashboard", label: "📁 Client Dashboard" },
     // Nakatago muna — mockup pa lang, walang nase-save:
     //   { id: "cases", label: "Assigned Cases" },        ← laging walang laman
@@ -4546,6 +4639,7 @@ export default function EBBernasPortal() {
       `}</style>
 
       <UpdateNotice />
+      {alarm}
       <div className="portal">
         {!isOnline && (
           <div style={{ background: "rgba(251,191,36,0.15)", borderBottom: "1px solid rgba(251,191,36,0.4)", color: "#fbbf24", textAlign: "center", padding: "8px 12px", fontSize: 12, fontWeight: 700 }}>
@@ -4718,7 +4812,7 @@ export default function EBBernasPortal() {
           <main className="content" ref={contentRef}>
             {activeMenu === "overview" && !isAgent && <OverviewPage caseStore={caseStore} setCaseStore={setCaseStore} schedules={schedules} currentUser={currentUser} setActiveMenu={setActiveMenu} setSelectedClient={setSelectedClient} denrSummary={denrSummary} sheetSync={sheetSync} />}
             {activeMenu === "denr" && !isAgent && <DenrMonitorPage summary={denrSummary} onOpenCase={openCase} sync={sheetSync} onUpdate={updateDenr} />}
-            {activeMenu === "schedule" && <SchedulePage schedules={schedules} setSchedules={setSchedules} caseStore={scopedCaseStore} setCaseStore={setCaseStore} setActiveMenu={setMenu} setSelectedClient={setSelectedClient} globalEmployees={allEmployeesMerged} isAgent={isAgent} currentUser={currentUser} />}
+            {activeMenu === "schedule" && <SchedulePage onOpenCase={openCase} chatGroups={threads.filter((t) => t.type === "group")} schedules={schedules} setSchedules={setSchedules} caseStore={scopedCaseStore} setCaseStore={setCaseStore} setActiveMenu={setMenu} setSelectedClient={setSelectedClient} globalEmployees={allEmployeesMerged} isAgent={isAgent} currentUser={currentUser} />}
             {activeMenu === "dashboard" && <DashboardPage client={selectedClient} caseStore={scopedCaseStore} setCaseStore={setCaseStore} isAdmin={isAdmin} currentUser={currentUser} />}
             {activeMenu === "cases" && !isAgent && <CasesPage setClient={setSelectedClient} setMenu={setMenu} search={search} setSearch={setSearch} />}
             {activeMenu === "documents" && !isAgent && <DocumentsPage client={selectedClient} isAdmin={isAdmin} />}

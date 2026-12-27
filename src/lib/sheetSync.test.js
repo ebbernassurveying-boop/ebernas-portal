@@ -44,7 +44,7 @@ test("ina-update ang nagbago, nagdadagdag ng bago, at nagtatala sa meta", async 
     ["9", "Bani", "99", "2026-10-01", "Bago", "Records", "RECEIVED", ""],
   ]);
   const r = await runSheetSync({ ...mockServer.cases }, { by: "eugene" });
-  expect(r).toEqual({ updated: 1, added: 1, failed: 0, rows: 3 });
+  expect(r).toMatchObject({ updated: 1, added: 1, failed: 0, rows: 3 });
   expect(mockServer.cases["Rosa — Lot 77"].trackerSteps.monitoring.approvalRemarks).toBe("FOR SIGNATURE");
   expect(mockServer.cases["Rosa — Lot 77"].checklist).toEqual([{ name: "Valid IDs", status: "Complete" }]);
   expect(mockServer.cases["Bago — Lot 99"].importedFrom).toBe("gsheet:ALL SUBMITTED");

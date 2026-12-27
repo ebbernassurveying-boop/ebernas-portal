@@ -112,7 +112,7 @@ export async function runSheetSync(caseStore, { by = "", force = false } = {}) {
       recent: recent.slice(0, 20),
       unsure: unsure.slice(0, 20), unsureCount: unsure.length,
     }, { merge: true });
-    return { updated, added, failed, rows: rows.length };
+    return { updated, added, failed, rows: rows.length, recent };
   } catch (e) {
     const msg = String(e?.message || e);
     await setDoc(metaRef(), { lastRunAt: Date.now(), lastBy: by, error: msg }, { merge: true }).catch(() => {});

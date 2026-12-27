@@ -29,14 +29,14 @@ export default function InstallApp() {
   const install = async () => { ev.prompt(); const r = await ev.userChoice; saved = null; setEv(null); if (r?.outcome === "accepted") setHide(true); };
   const btn = { minHeight: 44, padding: "8px 16px", borderRadius: 12, fontFamily: "inherit", fontSize: 14, fontWeight: 700, cursor: "pointer" };
   return (
-    <div role="region" aria-label="I-install sa cellphone" style={{ position: "fixed", zIndex: 450, left: 12, right: 12, bottom: 12, margin: "0 auto", maxWidth: 440, background: "#fff", color: "#0c1a29", borderRadius: 16, padding: 16, boxShadow: "0 12px 40px rgba(0,0,0,.5)", fontFamily: "'Sora',sans-serif" }}>
-      <p style={{ margin: 0, fontSize: 15, fontWeight: 700 }}>{msger ? "I-install ang Messenger" : "Messenger lang ang kailangan sa cellphone?"}</p>
+    <div role="region" aria-label="Install on phone" style={{ position: "fixed", zIndex: 450, left: 12, right: 12, bottom: 12, margin: "0 auto", maxWidth: 440, background: "#fff", color: "#0c1a29", borderRadius: 16, padding: 16, boxShadow: "0 12px 40px rgba(0,0,0,.5)", fontFamily: "'Sora',sans-serif" }}>
+      <p style={{ margin: 0, fontSize: 15, fontWeight: 700 }}>{msger ? "Install Messenger" : "Only need Messenger on this phone?"}</p>
       <p style={{ fontSize: 13, lineHeight: 1.5, margin: "4px 0 12px" }}>
-        {!msger ? "May hiwalay na app para sa usapan ng team." : ev ? "Magkakaroon ng sariling icon sa home screen." : ios ? "Sa Safari: pindutin ang Share, tapos Add to Home Screen." : "Sa Chrome: pindutin ang tatlong tuldok sa taas, tapos Add to Home screen o Install app."}</p>
+        {!msger ? "There is a separate app for team chats." : ev ? "It gets its own icon on your home screen." : ios ? "In Safari: tap Share, then Add to Home Screen." : "In Chrome: tap the three dots, then Add to Home screen or Install app."}</p>
       <div style={{ display: "flex", gap: 8 }}>
-        {!msger && <a href="/msger" style={{ ...btn, background: "#0c1a29", color: "#fff", textDecoration: "none" }}>Buksan ang Messenger</a>}
-        {msger && ev && <button onClick={install} style={{ ...btn, border: 0, background: "#0c1a29", color: "#fff" }}>I-install</button>}
-        <button onClick={later} style={{ ...btn, border: "1px solid #b9c7bf", background: "#fff", color: "#0c1a29" }}>{ev || !msger ? "Mamaya na" : "Sige"}</button>
+        {!msger && <a href="/msger" style={{ ...btn, background: "#0c1a29", color: "#fff", textDecoration: "none" }}>Open Messenger</a>}
+        {msger && ev && <button onClick={install} style={{ ...btn, border: 0, background: "#0c1a29", color: "#fff" }}>Install</button>}
+        <button onClick={later} style={{ ...btn, border: "1px solid #b9c7bf", background: "#fff", color: "#0c1a29" }}>{ev || !msger ? "Later" : "OK"}</button>
       </div>
     </div>
   );

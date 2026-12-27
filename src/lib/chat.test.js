@@ -1,4 +1,4 @@
-import { dmId, contactsOf, isUnread, matchMessage, threadTitle, splitLinks, caseId, smsLink, smsNumbers } from "./chat";
+import { dmId, contactsOf, isUnread, matchMessage, threadTitle, splitLinks, caseId, smsLink, smsNumbers, reactionList, isJumbo, previewOf, initials, usableStickers, BUILT_IN, BUILT_IN_OWNER } from "./chat";
 test("iisang usapan kahit sino ang nauna", () => { expect(dmId("A@x.com", "b@x.com")).toBe(dmId("B@x.com", "a@x.com")); });
 test("case id: walang / na makakasira sa Firestore", () => { expect(caseId("Ana / Ben — Lot 1")).not.toContain("/"); });
 test("ka-chat: approved lang, walang doble, hindi sarili", () => {
@@ -24,4 +24,18 @@ test("I-text: tamang number at mensahe", () => {
   expect(smsLink(smsNumbers({ type: "dm", members: ["a@x", "me@x"] }, "me@x", p), "Lot 1 & 2, ok?")).toBe("sms:09171234567?body=Lot%201%20%26%202%2C%20ok%3F");
   expect(smsLink(smsNumbers({ type: "team", members: ["*"] }, "me@x", p), "x")).toBe("sms:09171234567,09181234567?body=x");
   expect(smsLink([], "x")).toBe("sms:?body=x");
+});
+test("reaction: pinagsasama, hindi kasama ang binawi", () => {
+  expect(reactionList({ reactions: { a: { e: "❤️", n: "Ana" }, b: { e: "👍", n: "Ben" }, c: { e: "👍", n: "Cy" }, d: { e: "", n: "Di" } } })).toEqual([{ e: "👍", names: ["Ben", "Cy"] }, { e: "❤️", names: ["Ana"] }]);
+  expect(reactionList({})).toEqual([]);
+});
+test("malaking emoji at preview ng sticker", () => {
+  expect(isJumbo("❤️🔥 👍🏽")).toBe(true); expect(isJumbo("OK 👍")).toBe(false); expect(isJumbo("123")).toBe(false); expect(isJumbo("")).toBe(false); expect(isJumbo("😀😀😀😀😀😀😀")).toBe(false);
+  expect(previewOf({ text: "", sticker: "x" })).toBe("Sticker");
+});
+test("initials", () => { expect(initials("Engr. Eugene Benedict Bernas")).toBe("EB"); expect(initials("maris")).toBe("M"); expect(initials("")).toBe("?"); });
+test("sticker: kanya-kanya", () => {
+  const all = [{ id: "1", by: "m@x" }, { id: "2", by: BUILT_IN_OWNER }, { id: "3", by: "m@x", hidden: true }];
+  expect(usableStickers(all, "m@x").map((s) => s.id)).toEqual(["1"]);
+  expect(usableStickers(all, BUILT_IN_OWNER).length).toBe(1 + BUILT_IN.length);
 });
