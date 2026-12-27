@@ -65,7 +65,7 @@ function GeneratorSection({ employees }) {
   return (
     <div>
       <div className="no-print" style={{ marginBottom: 14 }}>
-        <p style={{ fontSize: 13, color: "rgba(220,245,230,0.6)", marginBottom: 10, lineHeight: 1.5 }}>
+        <p style={{ fontSize: 13, color: "rgba(222,234,246,0.6)", marginBottom: 10, lineHeight: 1.5 }}>
           Bawat empleyadong may <b>Device ID</b> ay may QR code dito. I-print o i-screenshot,
           tapos gawing ID card. Kapag na-scan sa QR Attendance, awto nang mag-PRESENT sa portal.
         </p>
@@ -83,7 +83,7 @@ function GeneratorSection({ employees }) {
 
       <div style={{ display: "flex", flexWrap: "wrap", gap: 16 }}>
         {withId.length === 0 ? (
-          <p style={{ fontSize: 13, color: "rgba(220,245,230,0.3)" }}>Walang empleyadong may Device ID pa.</p>
+          <p style={{ fontSize: 13, color: "rgba(222,234,246,0.3)" }}>Walang empleyadong may Device ID pa.</p>
         ) : (
           withId.map((e) => (
             <div key={e.email || e.id} className="qr-card" style={{ width: 180, textAlign: "center", padding: 14, borderRadius: 14, background: "#fff", border: "1px solid #ddd" }}>
@@ -190,7 +190,7 @@ function ScannerSection({ employees }) {
 
   return (
     <div className="no-print">
-      <p style={{ fontSize: 13, color: "rgba(220,245,230,0.6)", marginBottom: 12, lineHeight: 1.5 }}>
+      <p style={{ fontSize: 13, color: "rgba(222,234,246,0.6)", marginBottom: 12, lineHeight: 1.5 }}>
         Buksan ang camera, tapos i-scan ang QR ng empleyado. Awto nang mag-PRESENT sa portal.
         Gumagana sa cellphone (office o field) basta may internet.
       </p>
@@ -222,14 +222,14 @@ function ScannerSection({ employees }) {
 
       {recent.length > 0 && (
         <div style={{ marginTop: 16 }}>
-          <p style={{ fontSize: 11, fontWeight: 700, color: "rgba(220,245,230,0.4)", textTransform: "uppercase", letterSpacing: "0.1em", marginBottom: 8 }}>
+          <p style={{ fontSize: 11, fontWeight: 700, color: "rgba(222,234,246,0.4)", textTransform: "uppercase", letterSpacing: "0.1em", marginBottom: 8 }}>
             Na-scan ngayon
           </p>
           <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
             {recent.map((r, i) => (
               <div key={i} style={{ display: "flex", justifyContent: "space-between", padding: "8px 12px", borderRadius: 10, background: "rgba(0,0,0,0.15)", border: "1px solid rgba(255,255,255,0.06)", fontSize: 13 }}>
-                <span style={{ fontWeight: 700, color: "#e8f5ee" }}>{r.name}</span>
-                <span style={{ color: "rgba(220,245,230,0.4)" }}>{r.at}</span>
+                <span style={{ fontWeight: 700, color: "#eaf1f8" }}>{r.name}</span>
+                <span style={{ color: "rgba(222,234,246,0.4)" }}>{r.at}</span>
               </div>
             ))}
           </div>
@@ -246,7 +246,7 @@ export default function QRAttendancePage({ globalEmployees = [], isAdmin }) {
 
   if (!isAdmin) {
     return (
-      <div style={{ padding: 20, textAlign: "center", color: "rgba(220,245,230,0.5)", fontSize: 14 }}>
+      <div style={{ padding: 20, textAlign: "center", color: "rgba(222,234,246,0.5)", fontSize: 14 }}>
         👀 Admin lang ang may access sa QR Attendance.
       </div>
     );
@@ -265,8 +265,8 @@ export default function QRAttendancePage({ globalEmployees = [], isAdmin }) {
       `}</style>
 
       <div>
-        <p style={{ fontSize: 11, fontWeight: 700, color: "rgba(220,245,230,0.4)", textTransform: "uppercase", letterSpacing: "0.1em" }}>Attendance</p>
-        <h2 style={{ fontSize: 22, fontWeight: 800, color: "#e8f5ee", margin: "2px 0 0" }}>📷 QR Attendance</h2>
+        <p style={{ fontSize: 11, fontWeight: 700, color: "rgba(222,234,246,0.4)", textTransform: "uppercase", letterSpacing: "0.1em" }}>Attendance</p>
+        <h2 style={{ fontSize: 22, fontWeight: 800, color: "#eaf1f8", margin: "2px 0 0" }}>📷 QR Attendance</h2>
       </div>
 
       <div className="no-print" style={{ display: "flex", gap: 8 }}>

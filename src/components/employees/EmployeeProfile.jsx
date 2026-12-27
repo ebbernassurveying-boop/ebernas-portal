@@ -33,20 +33,20 @@ export default function EmployeeProfile({ employee: e, onClose, onEdit }) {
       <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between" }}>
         <div>
           <p className="emp-eyebrow">Employee Profile</p>
-          <h2 style={{ fontSize: 22, fontWeight: 800, color: "#e8f5ee", margin: "0 0 6px 0" }}>{e.name || e.fullName}</h2>
+          <h2 style={{ fontSize: 22, fontWeight: 800, color: "#eaf1f8", margin: "0 0 6px 0" }}>{e.name || e.fullName}</h2>
           <span className="emp-role-badge" style={{ color: roleColor, border: `1px solid ${roleColor}44`, fontSize: 11, padding: "3px 10px" }}>
             {roleText}
           </span>
         </div>
-        <button onClick={onClose} style={{ background: "none", border: "none", cursor: "pointer", color: "rgba(220,245,230,0.35)", fontSize: 20, fontFamily: "inherit" }}>✕</button>
+        <button onClick={onClose} style={{ background: "none", border: "none", cursor: "pointer", color: "rgba(222,234,246,0.35)", fontSize: 20, fontFamily: "inherit" }}>✕</button>
       </div>
 
       {/* Details grid */}
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
         {fields.map(([label, value]) => (
           <div key={label} style={{ background: "rgba(0,0,0,0.15)", borderRadius: 12, padding: "10px 14px", border: "1px solid rgba(255,255,255,0.06)" }}>
-            <p style={{ fontSize: 10, fontWeight: 700, color: "rgba(220,245,230,0.4)", textTransform: "uppercase", letterSpacing: "0.1em", margin: "0 0 4px 0" }}>{label}</p>
-            <p style={{ fontSize: 13, fontWeight: 600, color: "#e8f5ee", margin: 0 }}>{value}</p>
+            <p style={{ fontSize: 10, fontWeight: 700, color: "rgba(222,234,246,0.4)", textTransform: "uppercase", letterSpacing: "0.1em", margin: "0 0 4px 0" }}>{label}</p>
+            <p style={{ fontSize: 13, fontWeight: 600, color: "#eaf1f8", margin: 0 }}>{value}</p>
           </div>
         ))}
       </div>
@@ -54,8 +54,8 @@ export default function EmployeeProfile({ employee: e, onClose, onEdit }) {
       {/* Notes */}
       {e.notes && (
         <div style={{ background: "rgba(0,0,0,0.15)", borderRadius: 12, padding: "12px 14px", border: "1px solid rgba(255,255,255,0.06)" }}>
-          <p style={{ fontSize: 10, fontWeight: 700, color: "rgba(220,245,230,0.4)", textTransform: "uppercase", letterSpacing: "0.1em", margin: "0 0 6px 0" }}>Notes</p>
-          <p style={{ fontSize: 13, color: "#e8f5ee", margin: 0, lineHeight: 1.6 }}>{e.notes}</p>
+          <p style={{ fontSize: 10, fontWeight: 700, color: "rgba(222,234,246,0.4)", textTransform: "uppercase", letterSpacing: "0.1em", margin: "0 0 6px 0" }}>Notes</p>
+          <p style={{ fontSize: 13, color: "#eaf1f8", margin: 0, lineHeight: 1.6 }}>{e.notes}</p>
         </div>
       )}
 

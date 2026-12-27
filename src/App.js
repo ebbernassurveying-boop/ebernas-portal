@@ -1,5 +1,5 @@
-import React, { useState, useRef, useEffect } from "react";
-import { db, listenSchedules, saveSchedule, deleteScheduleDB, saveEmployeeDB, listenEmployees, listenCases, saveCase, deleteCase, uploadClientFile, deleteClientFile, saveProfile, getProfile } from "./firebase";
+import React, { useState, useRef, useEffect, useMemo } from "react";
+import { db, setActivityActor, listenSchedules, saveSchedule, deleteScheduleDB, saveEmployeeDB, listenEmployees, listenCases, saveCase, deleteCase, uploadClientFile, deleteClientFile, saveProfile, getProfile } from "./firebase";
 import { collection, onSnapshot, doc, setDoc } from "firebase/firestore";
 import EmployeeManager from "./components/employees/EmployeeManager";
 import BIRCalculatorPage from "./components/bir/BIRCalculatorPage";
@@ -7,13 +7,24 @@ import AgentsPage from "./components/agents/AgentsPage";
 import FinancePage from "./components/finance/FinancePage";
 import QRAttendancePage from "./components/qr/QRAttendancePage";
 import ImportPage from "./components/import/ImportPage";
-import AIAssistant from "./components/ai/AIAssistant";
 import SplashScreen from "./components/splash/SplashScreen";
 import {
   APPROVAL_STEPS, resolveTrackerKey, isApprovalCaseType,
   makeCaseKey, parseCaseKey, caseClientName,
   getCaseStatus, getSurveyLabel,
 } from "./lib/caseStatus";
+import { changedCaseKeys } from "./lib/caseDiff";
+import { buildDenrSummary, denrItem, lastUpdateOf, daysAgo } from "./lib/denrMonitor";
+import { applyDenrUpdate } from "./lib/cenro";
+import { DenrContext, DenrStatusCard } from "./components/denr/DenrOffice";
+import { runSheetSync, metaRef, SYNC_EVERY_MIN } from "./lib/sheetSync";
+import logoFull from "./assets/logo-full.webp";
+import logoMark from "./assets/logo-mark.webp";
+import UpdateNotice from "./components/update/UpdateNotice";
+import LotMapPage from "./components/lotmap/LotMapPage";
+import { firestoreLotStore } from "./lib/lotStore";
+import ActivityPage from "./components/activity/ActivityPage";
+import { DenrMonitorPage, DenrAlert, DenrPanel } from "./components/denr/DenrMonitor";
 
 // ── SMS UTILITY ──────────────────────────────────────────────────────────────
 async function sendSMS(number, message) {
@@ -92,9 +103,17 @@ async function registerEmployee(name, email, password, mobile) {
 function AuthPage({ onLogin }) {
   const [mode, setMode] = useState("login");
   // Pre-fill from saved credentials
-  const savedCreds = (() => { try { return JSON.parse(localStorage.getItem("ebernas_remember") || "{}"); } catch { return {}; } })();
+  // Email lang ang tinatandaan — hindi na ang password. Kung may lumang
+  // naka-save na password sa browser na ito, buburahin dito.
+  const savedCreds = (() => {
+    try {
+      const rem = JSON.parse(localStorage.getItem("ebernas_remember") || "{}");
+      if (rem.password) localStorage.setItem("ebernas_remember", JSON.stringify({ email: rem.email || "" }));
+      return { email: rem.email || "" };
+    } catch { return {}; }
+  })();
   const [email, setEmail] = useState(savedCreds.email || "");
-  const [password, setPassword] = useState(savedCreds.password || "");
+  const [password, setPassword] = useState("");
   const [name, setName] = useState("");
   const [mobile, setMobile] = useState("");
   const [loading, setLoading] = useState(false);
@@ -112,7 +131,7 @@ function AuthPage({ onLogin }) {
     if (user.role === "employee" && !user.approved) { setError("Hindi pa approved ang iyong account. Antayin ang Admin."); return; }
     // Save or clear remembered credentials
     if (rememberMe) {
-      localStorage.setItem("ebernas_remember", JSON.stringify({ email, password }));
+      localStorage.setItem("ebernas_remember", JSON.stringify({ email }));
     } else {
       localStorage.removeItem("ebernas_remember");
     }
@@ -135,17 +154,16 @@ function AuthPage({ onLogin }) {
     setMode("login"); setPassword(""); setEmail(""); setName(""); setMobile("");
   };
 
-  const inputSt = { background: "rgba(0,0,0,0.15)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 14, padding: "11px 14px", fontSize: 13, color: "#e8f5ee", fontFamily: "inherit", outline: "none" };
+  const inputSt = { background: "rgba(0,0,0,0.15)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 14, padding: "11px 14px", fontSize: 13, color: "#eaf1f8", fontFamily: "inherit", outline: "none" };
 
   return (
-    <div style={{ minHeight: "100vh", background: "#0a1a13", display: "flex", alignItems: "center", justifyContent: "center", fontFamily: "'Sora', sans-serif", padding: 24 }}>
+    <div style={{ minHeight: "100vh", background: "#122335", display: "flex", alignItems: "center", justifyContent: "center", fontFamily: "'Sora', sans-serif", padding: 24 }}>
       <style>{`@import url('https://fonts.googleapis.com/css2?family=Sora:wght@400;600;700;800&display=swap');`}</style>
       <div style={{ width: "100%", maxWidth: 420 }}>
-        <div style={{ textAlign: "center", marginBottom: 32 }}>
-          <div style={{ width: 64, height: 64, borderRadius: 20, background: "#fff", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 28, margin: "0 auto 16px" }}>🏛️</div>
-          <p style={{ fontSize: 11, letterSpacing: "0.25em", textTransform: "uppercase", color: "#34d399", fontWeight: 600 }}>E.B. Bernas Land Consultancy</p>
+        <div style={{ textAlign: "center", marginBottom: 18 }}>
+          <img src={logoFull} alt="E.B. Bernas Land Consultancy" width="380" height="221" style={{ width: "100%", maxWidth: 380, height: "auto" }} />
           <h1 style={{ fontSize: 26, fontWeight: 800, color: "#fff", marginTop: 6 }}>Employee Portal</h1>
-          <p style={{ fontSize: 12, color: "rgba(220,245,230,0.4)", marginTop: 4 }}>No. 051, Brgy. Garrita, Bani, Pangasinan</p>
+          <p style={{ fontSize: 12, color: "rgba(222,234,246,0.4)", marginTop: 4 }}>No. 051, Brgy. Garrita, Bani, Pangasinan</p>
         </div>
 
         <div style={{ background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.09)", borderRadius: 24, padding: 28 }}>
@@ -154,7 +172,7 @@ function AuthPage({ onLogin }) {
               <button key={m} onClick={() => { setMode(m); setError(""); setSuccess(""); }}
                 style={{ flex: 1, padding: "9px 0", borderRadius: 11, border: "none", cursor: "pointer", fontFamily: "inherit", fontSize: 13, fontWeight: 700,
                   background: mode === m ? "#fff" : "transparent",
-                  color: mode === m ? "#0a1a13" : "rgba(220,245,230,0.5)",
+                  color: mode === m ? "#0c1a29" : "rgba(222,234,246,0.5)",
                   transition: "all 0.15s" }}>
                 {m === "login" ? "🔑 Login" : "📝 Register"}
               </button>
@@ -188,7 +206,7 @@ function AuthPage({ onLogin }) {
           </div>
 
           <button onClick={mode === "login" ? handleLogin : handleRegister} disabled={loading}
-            style={{ width: "100%", marginTop: 16, padding: "13px 0", borderRadius: 14, border: "none", background: loading ? "rgba(255,255,255,0.5)" : "#fff", color: "#0a1a13", fontSize: 14, fontWeight: 800, cursor: loading ? "not-allowed" : "pointer", fontFamily: "inherit" }}>
+            style={{ width: "100%", marginTop: 16, padding: "13px 0", borderRadius: 14, border: "none", background: loading ? "rgba(255,255,255,0.5)" : "#fff", color: "#0c1a29", fontSize: 14, fontWeight: 800, cursor: loading ? "not-allowed" : "pointer", fontFamily: "inherit" }}>
             {loading ? "Sandali lang..." : mode === "login" ? "Login" : "Create Account"}
           </button>
 
@@ -196,12 +214,12 @@ function AuthPage({ onLogin }) {
             <label style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 14, cursor: "pointer" }}>
               <input type="checkbox" checked={rememberMe} onChange={e => setRememberMe(e.target.checked)}
                 style={{ width: 16, height: 16, accentColor: "#34d399", cursor: "pointer" }} />
-              <span style={{ fontSize: 12, color: "rgba(220,245,230,0.55)" }}>Remember me sa device na ito</span>
+              <span style={{ fontSize: 12, color: "rgba(222,234,246,0.55)" }}>Remember me sa device na ito</span>
             </label>
           )}
 
           {mode === "register" && (
-            <p style={{ fontSize: 11, color: "rgba(220,245,230,0.35)", textAlign: "center", marginTop: 12, lineHeight: 1.6 }}>
+            <p style={{ fontSize: 11, color: "rgba(222,234,246,0.35)", textAlign: "center", marginTop: 12, lineHeight: 1.6 }}>
               Ang iyong account ay kailangang i-approve ng Admin bago makapasok sa portal.
             </p>
           )}
@@ -370,7 +388,7 @@ function InfoBlock({ label, value }) {
 }
 
 // ── OVERVIEW ──────────────────────────────────────────────────────────────────
-function OverviewPage({ caseStore, setCaseStore, schedules = [], currentUser, setActiveMenu, setSelectedClient }) {
+function OverviewPage({ caseStore, setCaseStore, schedules = [], currentUser, setActiveMenu, setSelectedClient, denrSummary, sheetSync }) {
   const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Manila" });
   const hour = new Date().getHours();
   const greeting = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
@@ -379,7 +397,7 @@ function OverviewPage({ caseStore, setCaseStore, schedules = [], currentUser, se
   const [caseFilter, setCaseFilter] = useState("all"); // "approval" | "field" | "all"
   const [statusFilter, setStatusFilter] = useState("all"); // "all" | "process" | "pending" | "done"
   const [showAllRows, setShowAllRows] = useState(false);   // 5 lang muna, i-click para makita lahat
-  const ROW_LIMIT = 5;
+  const ROW_LIMIT = window.innerWidth > 1024 ? 10 : 5;
   const [delTarget, setDelTarget] = useState(null); // client name pending delete confirm
   const isAdmin = currentUser?.role === "admin" || currentUser?.email === "e.b.bernassurveying@gmail.com";
 
@@ -398,34 +416,34 @@ function OverviewPage({ caseStore, setCaseStore, schedules = [], currentUser, se
   const doneClients = surveyedClients.filter(([, d]) => getCaseStatus(d) === "done");
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 22 }}>
-      {/* ── GREETING ── */}
+    <div className="ov">
+      {/* ── GREETING + STATS ── */}
+      <div className="ov-top">
       <div>
         <h1 style={{ fontSize: 30, fontWeight: 800, color: "#fff", fontFamily: "Georgia, serif" }}>{greeting}, {firstName}</h1>
-        <p style={{ fontSize: 14, color: "rgba(220,245,230,0.5)", marginTop: 4 }}>{dateStr}</p>
+        <p style={{ fontSize: 14, color: "rgba(222,234,246,0.5)", marginTop: 4 }}>{dateStr}</p>
       </div>
 
-      {/* ── STATS CARDS ── */}
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))", gap: 14 }}>
+      <div className="ov-stats">
         <div className="stat-card"><span className="stat-icon">📅</span><p className="stat-value">{totalSchedules}</p><p className="stat-label">Total Schedules</p></div>
         <div className="stat-card"><span className="stat-icon">🔄</span><p className="stat-value" style={{ color: "#60a5fa" }}>{processClients.length}</p><p className="stat-label">On Process</p></div>
         <div className="stat-card"><span className="stat-icon">⏳</span><p className="stat-value" style={{ color: "#fbbf24" }}>{pendingClients.length}</p><p className="stat-label">Cases Pending</p></div>
         <div className="stat-card"><span className="stat-icon">✅</span><p className="stat-value" style={{ color: "#34d399" }}>{doneClients.length}</p><p className="stat-label">Cases Done</p></div>
         <div className="stat-card"><span className="stat-icon">👥</span><p className="stat-value">{allClients.length}</p><p className="stat-label">Active Clients</p></div>
       </div>
+      </div>
+
+      <div className="ov-side">
 
       {/* ── TODAY + UPCOMING ── */}
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 22 }}>
+      <div style={{ display: "grid", gap: 14 }}>
         <Card>
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 16 }}>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 8 }}>
             <h3 className="section-title">📅 Today's Schedule</h3>
             <button onClick={() => setActiveMenu("schedule")} style={{ background: "none", border: "none", color: "#34d399", fontSize: 12, fontWeight: 600, cursor: "pointer", fontFamily: "inherit" }}>View all →</button>
           </div>
           {todaySchedules.length === 0 ? (
-            <div style={{ textAlign: "center", padding: "28px 0", color: "rgba(220,245,230,0.3)" }}>
-              <div style={{ fontSize: 28, marginBottom: 8 }}>📆</div>
-              <p style={{ fontSize: 13 }}>No schedules for today</p>
-            </div>
+            <p style={{ fontSize: 13, color: "rgba(222,234,246,0.6)" }}>Walang schedule ngayong araw.</p>
           ) : (
             <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
               {todaySchedules.map(s => (
@@ -433,7 +451,7 @@ function OverviewPage({ caseStore, setCaseStore, schedules = [], currentUser, se
                   <span style={{ fontSize: 16 }}>{typeIcon(s.type)}</span>
                   <div style={{ flex: 1 }}>
                     <p style={{ fontWeight: 700, fontSize: 13 }}>{s.lotNo || s.title}</p>
-                    <p style={{ fontSize: 11, color: "rgba(220,245,230,0.5)" }}>{s.time && "⏰ " + s.time}{s.client && " · 👤 " + s.client}</p>
+                    <p style={{ fontSize: 11, color: "rgba(222,234,246,0.5)" }}>{s.time && "⏰ " + s.time}{s.client && " · 👤 " + s.client}</p>
                   </div>
                 </div>
               ))}
@@ -442,11 +460,9 @@ function OverviewPage({ caseStore, setCaseStore, schedules = [], currentUser, se
         </Card>
 
         <Card>
-          <h3 className="section-title" style={{ marginBottom: 16 }}>🔜 Upcoming</h3>
+          <h3 className="section-title" style={{ marginBottom: 8 }}>🔜 Upcoming</h3>
           {upcomingSchedules.length === 0 ? (
-            <div style={{ textAlign: "center", padding: "28px 0", color: "rgba(220,245,230,0.3)" }}>
-              <p style={{ fontSize: 13 }}>No upcoming schedules</p>
-            </div>
+            <p style={{ fontSize: 13, color: "rgba(222,234,246,0.6)" }}>Walang paparating na schedule.</p>
           ) : (
             <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
               {upcomingSchedules.map(s => (
@@ -454,7 +470,7 @@ function OverviewPage({ caseStore, setCaseStore, schedules = [], currentUser, se
                   <span style={{ fontSize: 16 }}>{typeIcon(s.type)}</span>
                   <div style={{ flex: 1 }}>
                     <p style={{ fontWeight: 600, fontSize: 13 }}>{s.lotNo || s.title}</p>
-                    <p style={{ fontSize: 11, color: "rgba(220,245,230,0.5)" }}>📅 {fmtDate(s.date)}{s.client && " · " + s.client}</p>
+                    <p style={{ fontSize: 11, color: "rgba(222,234,246,0.5)" }}>📅 {fmtDate(s.date)}{s.client && " · " + s.client}</p>
                   </div>
                 </div>
               ))}
@@ -463,7 +479,26 @@ function OverviewPage({ caseStore, setCaseStore, schedules = [], currentUser, se
         </Card>
       </div>
 
+      {/* ── DENR MONITORING ── */}
+      {denrSummary.total > 0 && (
+        <DenrPanel compact summary={denrSummary} sync={sheetSync} onOpenAll={() => setActiveMenu("denr")}
+          onOpenCase={(k) => { setSelectedClient(k); setActiveMenu("dashboard"); }} />
+      )}
+
+      {/* ── COMPANY PROFILE ── */}
+      <details className="card ov-profile">
+        <summary>Tungkol sa opisina</summary>
+        <div style={{ display: "grid", gap: 10, marginTop: 10 }}>
+          <InfoBlock label="Office Address" value="No. 051, Barangay Garrita, Municipality of Bani, Pangasinan, Region I" />
+          <InfoBlock label="License / Authorization" value="Licensed Geodetic Engineer since 2011. Authorized by the Lands Management Bureau until October 20, 2028." />
+          <InfoBlock label="Main Services" value="Transfer, Segregation, Subdivision (Titled / Tax Dec), Relocation Plan (Titled / Not Titled), Titling, and All Kinds of Survey." />
+          <InfoBlock label="Contact Information" value="e.b.bernassurveying@gmail.com, 09176525851" />
+        </div>
+      </details>
+      </div>
+
       {/* ── CASE STATUS SUMMARY TABLE ── */}
+      <div className="ov-main">
       {allClients.length > 0 && (() => {
         const approvalClients = surveyedClients.filter(([, d]) => isApprovalCaseType(d));
         const fieldClients = surveyedClients.filter(([, d]) => !isApprovalCaseType(d));
@@ -476,31 +511,39 @@ function OverviewPage({ caseStore, setCaseStore, schedules = [], currentUser, se
           const totalSteps = (APPROVAL_STEPS[trackerKey] || []).length;
           const doneSteps = (APPROVAL_STEPS[trackerKey] || []).filter(s => steps[s.id]?.done).length;
           const pct = totalSteps ? Math.round((doneSteps / totalSteps) * 100) : 0;
+          const upd = lastUpdateOf(data), age = daysAgo(upd);
+          const updText = upd ? upd.toLocaleDateString("en-PH", { month: "short", day: "numeric", year: "numeric" }) : "Walang petsa";
+          const ageText = status === "done" || age === null ? "" : age <= 0 ? "Na-update ngayon" : `${age} araw nang pending`;
             const st = {
               done:    { bg: "rgba(52,211,153,0.04)", bgHover: "rgba(52,211,153,0.08)", border: "rgba(52,211,153,0.15)", pillBg: "rgba(52,211,153,0.15)", color: "#34d399", label: "✅ Done" },
               pending: { bg: "rgba(251,191,36,0.03)", bgHover: "rgba(251,191,36,0.07)", border: "rgba(251,191,36,0.12)", pillBg: "rgba(251,191,36,0.15)", color: "#fbbf24", label: "⏳ Pending" },
               process: { bg: "rgba(96,165,250,0.03)", bgHover: "rgba(96,165,250,0.07)", border: "rgba(96,165,250,0.12)", pillBg: "rgba(96,165,250,0.15)", color: "#60a5fa", label: "🔄 On Process" },
             }[status] || { bg: "rgba(96,165,250,0.03)", bgHover: "rgba(96,165,250,0.07)", border: "rgba(96,165,250,0.12)", pillBg: "rgba(96,165,250,0.15)", color: "#60a5fa", label: "🔄 On Process" };
             return (
-            <div key={name} onClick={() => { setSelectedClient(name); setActiveMenu("dashboard"); }} className="case-table-row" style={{ display: "grid", gridTemplateColumns: isAdmin ? "2fr 1.5fr 1fr 1fr 36px" : "2fr 1.5fr 1fr 1fr", gap: 8, padding: "10px 12px", borderRadius: 12, background: st.bg, border: `1px solid ${st.border}`, cursor: "pointer", transition: "all 0.15s" }}
+            <div key={name} onClick={() => { setSelectedClient(name); setActiveMenu("dashboard"); }} className="case-table-row" style={{ display: "grid", gridTemplateColumns: isAdmin ? "2fr 1.4fr 0.9fr 1.2fr 0.9fr 36px" : "2fr 1.4fr 0.9fr 1.2fr 0.9fr", gap: 8, padding: "10px 12px", borderRadius: 12, background: st.bg, border: `1px solid ${st.border}`, cursor: "pointer", transition: "all 0.15s" }}
               onMouseOver={e => e.currentTarget.style.background = st.bgHover}
               onMouseOut={e => e.currentTarget.style.background = st.bg}>
               <div>
                 <p style={{ fontSize: 13, fontWeight: 700 }}>{caseClientName(name)}</p>
-                {(data.lotNo || parseCaseKey(name).lot) && <p style={{ fontSize: 10, color: "rgba(220,245,230,0.4)", marginTop: 2 }}>🏷️ {data.lotNo || parseCaseKey(name).lot}</p>}
+                {(data.lotNo || parseCaseKey(name).lot) && <p style={{ fontSize: 10, color: "rgba(222,234,246,0.4)", marginTop: 2 }}>🏷️ {data.lotNo || parseCaseKey(name).lot}</p>}
+                <p className="case-mobile-update" style={{ fontSize: 11, color: "rgba(222,234,246,0.65)" }}>{updText}{ageText && `, ${ageText}`}</p>
               </div>
-              <p className="case-table-survey-type" style={{ fontSize: 12, color: "rgba(220,245,230,0.7)", alignSelf: "center" }}>{getSurveyLabel(data)}</p>
+              <p className="case-table-survey-type" style={{ fontSize: 12, color: "rgba(222,234,246,0.7)", alignSelf: "center" }}>{getSurveyLabel(data)}</p>
               <div style={{ alignSelf: "center" }}>
                 <span style={{ fontSize: 11, fontWeight: 700, padding: "3px 10px", borderRadius: 20, background: st.pillBg, color: st.color }}>
                   {st.label}
                 </span>
+              </div>
+              <div className="case-table-survey-type" style={{ alignSelf: "center" }}>
+                <p style={{ fontSize: 12 }}>{updText}</p>
+                {ageText && <p style={{ fontSize: 12, fontWeight: 700, color: age >= 60 ? "#fb7185" : age >= 30 ? "#fbbf24" : "rgba(222,234,246,0.7)" }}>{ageText}</p>}
               </div>
               <div style={{ alignSelf: "center" }}>
                 <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
                   <div style={{ flex: 1, height: 5, borderRadius: 4, background: "rgba(255,255,255,0.1)", overflow: "hidden" }}>
                     <div style={{ height: "100%", width: `${pct}%`, background: st.color, borderRadius: 4 }} />
                   </div>
-                  <span style={{ fontSize: 10, color: "rgba(220,245,230,0.5)", minWidth: 28 }}>{pct}%</span>
+                  <span style={{ fontSize: 10, color: "rgba(222,234,246,0.5)", minWidth: 28 }}>{pct}%</span>
                 </div>
               </div>
               {isAdmin && (
@@ -528,7 +571,7 @@ function OverviewPage({ caseStore, setCaseStore, schedules = [], currentUser, se
                   <button key={f.id} onClick={() => { setCaseFilter(f.id); setShowAllRows(false); }}
                     style={{ fontSize: 11, padding: "6px 12px", borderRadius: 999, border: "none", cursor: "pointer", fontFamily: "inherit", fontWeight: 700, transition: "all 0.15s",
                       background: caseFilter === f.id ? "#fff" : "rgba(255,255,255,0.07)",
-                      color: caseFilter === f.id ? "#0a1a13" : "rgba(220,245,230,0.6)" }}>
+                      color: caseFilter === f.id ? "#0c1a29" : "rgba(222,234,246,0.6)" }}>
                     {f.label} <span style={{ opacity: 0.6 }}>({f.count})</span>
                   </button>
                 ))}
@@ -549,7 +592,7 @@ function OverviewPage({ caseStore, setCaseStore, schedules = [], currentUser, se
                     onClick={() => { setStatusFilter(on ? "all" : s.id); setShowAllRows(false); }}
                     style={{ fontSize: 11, background: on ? s.color : `rgba(${s.rgb},0.12)`,
                       border: `1px solid rgba(${s.rgb},${on ? 1 : 0.25})`, borderRadius: 20, padding: "3px 10px",
-                      color: on ? "#0a1a13" : s.color, fontWeight: 700, cursor: "pointer", fontFamily: "inherit",
+                      color: on ? "#0c1a29" : s.color, fontWeight: 700, cursor: "pointer", fontFamily: "inherit",
                       transition: "all 0.15s" }}>
                     {s.icon} {count} {s.label}
                   </button>
@@ -558,22 +601,22 @@ function OverviewPage({ caseStore, setCaseStore, schedules = [], currentUser, se
               {statusFilter !== "all" && (
                 <button onClick={() => setStatusFilter("all")}
                   style={{ fontSize: 11, background: "none", border: "1px solid rgba(255,255,255,0.15)", borderRadius: 20,
-                    padding: "3px 10px", color: "rgba(220,245,230,0.5)", fontWeight: 700, cursor: "pointer", fontFamily: "inherit" }}>
+                    padding: "3px 10px", color: "rgba(222,234,246,0.5)", fontWeight: 700, cursor: "pointer", fontFamily: "inherit" }}>
                   ✕ Alisin filter
                 </button>
               )}
             </div>
 
             {/* Table header */}
-            <div className="case-table-header" style={{ display: "grid", gridTemplateColumns: isAdmin ? "2fr 1.5fr 1fr 1fr 36px" : "2fr 1.5fr 1fr 1fr", gap: 8, padding: "8px 12px", borderRadius: 10, background: "rgba(0,0,0,0.2)", marginBottom: 8 }}>
-              {["Client", "Survey Type", "Status", "Progress"].map(h => (
-                <p key={h} className={h === "Survey Type" ? "case-table-survey-type" : ""} style={{ fontSize: 10, fontWeight: 700, color: "rgba(220,245,230,0.4)", textTransform: "uppercase", letterSpacing: "0.08em" }}>{h}</p>
+            <div className="case-table-header" style={{ display: "grid", gridTemplateColumns: isAdmin ? "2fr 1.4fr 0.9fr 1.2fr 0.9fr 36px" : "2fr 1.4fr 0.9fr 1.2fr 0.9fr", gap: 8, padding: "8px 12px", borderRadius: 10, background: "rgba(0,0,0,0.2)", marginBottom: 8 }}>
+              {["Client", "Survey Type", "Status", "Huling update", "Progress"].map(h => (
+                <p key={h} className={h === "Survey Type" || h === "Huling update" ? "case-table-survey-type" : ""} style={{ fontSize: 10, fontWeight: 700, color: "rgba(222,234,246,0.4)", textTransform: "uppercase", letterSpacing: "0.08em" }}>{h}</p>
               ))}
               {isAdmin && <span />}
             </div>
 
             {/* Rows */}
-            <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+            <div className="ov-rows" style={{ display: "flex", flexDirection: "column", gap: 4 }}>
               {(() => {
                 const subHeader = (text, color) => (
                   <p key={text} style={{ fontSize: 10, fontWeight: 800, letterSpacing: "0.12em", textTransform: "uppercase", color, margin: "10px 2px 4px" }}>{text}</p>
@@ -598,14 +641,14 @@ function OverviewPage({ caseStore, setCaseStore, schedules = [], currentUser, se
                           {subHeader(`${g.label} (${g.rows.length})`, g.color)}
                           {(showAllRows ? g.rows : g.rows.slice(0, ROW_LIMIT)).map(renderRow)}
                           {!showAllRows && g.rows.length > ROW_LIMIT && (
-                            <p style={{ fontSize: 11, color: "rgba(220,245,230,0.3)", padding: "4px 2px 2px" }}>
+                            <p style={{ fontSize: 11, color: "rgba(222,234,246,0.3)", padding: "4px 2px 2px" }}>
                               …+{g.rows.length - ROW_LIMIT} pa
                             </p>
                           )}
                         </React.Fragment>
                       ))}
                       {clients.length === 0 && (
-                        <p style={{ fontSize: 12, color: "rgba(220,245,230,0.3)", padding: "6px 2px" }}>Wala pang cases dito.</p>
+                        <p style={{ fontSize: 12, color: "rgba(222,234,246,0.3)", padding: "6px 2px" }}>Wala pang cases dito.</p>
                       )}
                     </React.Fragment>
                   );
@@ -626,7 +669,7 @@ function OverviewPage({ caseStore, setCaseStore, schedules = [], currentUser, se
                 // Approval o Field lang
                 if (visibleClients.length === 0) {
                   return (
-                    <p style={{ fontSize: 13, color: "rgba(220,245,230,0.3)", textAlign: "center", padding: "16px 0" }}>
+                    <p style={{ fontSize: 13, color: "rgba(222,234,246,0.3)", textAlign: "center", padding: "16px 0" }}>
                       Wala pang {caseFilter === "approval" ? "approval" : "field survey"} cases.
                     </p>
                   );
@@ -640,38 +683,24 @@ function OverviewPage({ caseStore, setCaseStore, schedules = [], currentUser, se
               <button onClick={() => setShowAllRows(v => !v)}
                 style={{ width: "100%", marginTop: 12, padding: "9px 0", borderRadius: 10,
                   border: "1px solid rgba(255,255,255,0.12)", background: "rgba(255,255,255,0.04)",
-                  color: "rgba(220,245,230,0.65)", fontSize: 12, fontWeight: 700, cursor: "pointer",
+                  color: "rgba(222,234,246,0.65)", fontSize: 12, fontWeight: 700, cursor: "pointer",
                   fontFamily: "inherit" }}>
-                {showAllRows ? "▲ Ipakita 5 lang" : `▼ Ipakita lahat (${visibleClients.length})`}
+                {showAllRows ? `▲ Ipakita ${ROW_LIMIT} lang` : `▼ Ipakita lahat (${visibleClients.length})`}
               </button>
             )}
           </Card>
         );
       })()}
-
-      {/* ── COMPANY PROFILE ── */}
-      <Card>
-        <SectionHeader eyebrow="Company Profile" title="E.B. Bernas Land Consultancy" />
-        <div style={{ display: "grid", gap: 12, gridTemplateColumns: "1fr 1fr" }}>
-          <InfoBlock label="Office Address" value="No. 051, Barangay Garrita, Municipality of Bani, Pangasinan, Region I" />
-          <InfoBlock label="License / Authorization" value="Licensed Geodetic Engineer since 2011. Authorized by the Lands Management Bureau until October 20, 2028." />
-          <InfoBlock label="Main Services" value="Transfer, Segregation, Subdivision (Titled / Tax Dec), Relocation Plan (Titled / Not Titled), Titling, and All Kinds of Survey." />
-          <div className="info-block">
-            <p className="info-label">Contact Information</p>
-            <p className="info-value">📧 e.b.bernassurveying@gmail.com</p>
-            <p className="info-value" style={{ marginTop: 4 }}>📱 09176525851</p>
-          </div>
-        </div>
-      </Card>
+      </div>
 
       {/* ── DELETE CONFIRM MODAL (Case Monitoring) ── */}
       {delTarget && (
         <div onClick={() => setDelTarget(null)} style={{ position: "fixed", inset: 0, zIndex: 300, background: "rgba(0,0,0,0.75)", display: "flex", alignItems: "center", justifyContent: "center", padding: 24 }}>
-          <div onClick={e => e.stopPropagation()} style={{ background: "#0f2318", border: "1px solid rgba(251,113,133,0.3)", borderRadius: 24, padding: 28, maxWidth: 400, width: "100%", boxShadow: "0 24px 64px rgba(0,0,0,0.6)" }}>
+          <div onClick={e => e.stopPropagation()} style={{ background: "#14273a", border: "1px solid rgba(251,113,133,0.3)", borderRadius: 24, padding: 28, maxWidth: 400, width: "100%", boxShadow: "0 24px 64px rgba(0,0,0,0.6)" }}>
             <p style={{ fontSize: 10, fontWeight: 700, letterSpacing: "0.25em", textTransform: "uppercase", color: "#fb7185", marginBottom: 8 }}>⚠️ Delete Case</p>
             <h3 style={{ fontSize: 18, fontWeight: 800, marginBottom: 10 }}>Sigurado ka ba?</h3>
-            <p style={{ fontSize: 13, color: "rgba(220,245,230,0.55)", lineHeight: 1.6, marginBottom: 20 }}>
-              Ide-delete ang lahat ng data ni <strong style={{ color: "#e8f5ee" }}>{delTarget}</strong>. <strong style={{ color: "#fb7185" }}>Hindi na mababalik.</strong>
+            <p style={{ fontSize: 13, color: "rgba(222,234,246,0.55)", lineHeight: 1.6, marginBottom: 20 }}>
+              Ide-delete ang lahat ng data ni <strong style={{ color: "#eaf1f8" }}>{delTarget}</strong>. <strong style={{ color: "#fb7185" }}>Hindi na mababalik.</strong>
             </p>
             <div style={{ display: "flex", gap: 10 }}>
               <button onClick={() => setDelTarget(null)} className="btn-outline" style={{ flex: 1, padding: "12px 0" }}>Cancel</button>
@@ -748,7 +777,7 @@ function ClientFilesCard({ client, data, setCaseStore }) {
           <p className="eyebrow">Client Documents</p>
           <h3 className="section-title">📁 Uploaded Files</h3>
         </div>
-        <span style={{ fontSize: 12, color: "rgba(220,245,230,0.4)" }}>{files.length} file{files.length !== 1 ? "s" : ""}</span>
+        <span style={{ fontSize: 12, color: "rgba(222,234,246,0.4)" }}>{files.length} file{files.length !== 1 ? "s" : ""}</span>
       </div>
       <input ref={fileInputRef} type="file" onChange={handleUpload} style={{ display: "none" }}
         accept=".pdf,.jpg,.jpeg,.png,.webp,.doc,.docx,.xls,.xlsx" />
@@ -763,7 +792,7 @@ function ClientFilesCard({ client, data, setCaseStore }) {
       )}
       {error && <p style={{ fontSize: 11, color: "#fb7185", marginBottom: 8 }}>⚠️ {error}</p>}
       {files.length === 0 ? (
-        <p style={{ fontSize: 12, color: "rgba(220,245,230,0.25)", textAlign: "center", padding: "12px 0" }}>Wala pang uploaded files</p>
+        <p style={{ fontSize: 12, color: "rgba(222,234,246,0.25)", textAlign: "center", padding: "12px 0" }}>Wala pang uploaded files</p>
       ) : (
         <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
           {files.map((f, i) => (
@@ -771,7 +800,7 @@ function ClientFilesCard({ client, data, setCaseStore }) {
               <span style={{ fontSize: 20, flexShrink: 0 }}>{getIcon(f.type)}</span>
               <div style={{ flex: 1, minWidth: 0 }}>
                 <p style={{ fontSize: 12, fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{f.name}</p>
-                <p style={{ fontSize: 10, color: "rgba(220,245,230,0.35)", marginTop: 2 }}>{fmtSize(f.size)} · {f.uploadedAt}</p>
+                <p style={{ fontSize: 10, color: "rgba(222,234,246,0.35)", marginTop: 2 }}>{fmtSize(f.size)} · {f.uploadedAt}</p>
               </div>
               <a href={f.url} target="_blank" rel="noreferrer"
                 style={{ fontSize: 11, color: "#34d399", fontWeight: 600, textDecoration: "none", flexShrink: 0, padding: "4px 8px", borderRadius: 8, border: "1px solid rgba(52,211,153,0.3)" }}>
@@ -844,11 +873,11 @@ function InlineReqsEditor({ data, client, setCaseStore }) {
       </div>
       <div style={{ display: "flex", flexDirection: "column", gap: 6, marginBottom: 8 }}>
         {checklist.length === 0 && (
-          <p style={{ fontSize: 11, color: "rgba(220,245,230,0.3)", marginBottom: 4 }}>Wala pang requirements — mag-add o i-click "Load Defaults".</p>
+          <p style={{ fontSize: 11, color: "rgba(222,234,246,0.3)", marginBottom: 4 }}>Wala pang requirements — mag-add o i-click "Load Defaults".</p>
         )}
         {checklist.map((item, i) => (
           <div key={i} style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12, padding: "7px 10px", borderRadius: 10, background: item.status === "Completed" ? "rgba(52,211,153,0.08)" : "rgba(0,0,0,0.15)", border: item.status === "Completed" ? "1px solid rgba(52,211,153,0.2)" : "1px solid rgba(255,255,255,0.06)" }}>
-            <button onClick={() => toggleItem(i)} style={{ width: 20, height: 20, borderRadius: "50%", border: item.status === "Completed" ? "none" : "2px solid rgba(255,255,255,0.2)", background: item.status === "Completed" ? "#34d399" : "transparent", color: item.status === "Completed" ? "#0a1a13" : "transparent", fontSize: 10, cursor: "pointer", fontFamily: "inherit", flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 800 }}>✓</button>
+            <button onClick={() => toggleItem(i)} style={{ width: 20, height: 20, borderRadius: "50%", border: item.status === "Completed" ? "none" : "2px solid rgba(255,255,255,0.2)", background: item.status === "Completed" ? "#34d399" : "transparent", color: item.status === "Completed" ? "#0c1a29" : "transparent", fontSize: 10, cursor: "pointer", fontFamily: "inherit", flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 800 }}>✓</button>
             <p style={{ flex: 1, textDecoration: item.status === "Completed" ? "line-through" : "none", opacity: item.status === "Completed" ? 0.5 : 1 }}>{item.name}</p>
             <button onClick={() => removeItem(i)} style={{ background: "none", border: "none", cursor: "pointer", color: "rgba(251,113,133,0.5)", fontSize: 13, padding: "0 2px", fontFamily: "inherit" }}>✕</button>
           </div>
@@ -858,7 +887,7 @@ function InlineReqsEditor({ data, client, setCaseStore }) {
         <input value={newReq} onChange={e => setNewReq(e.target.value)}
           onKeyDown={e => { if (e.key === "Enter") addItem(); }}
           placeholder="+ Mag-add ng requirement..."
-          style={{ flex: 1, background: "rgba(0,0,0,0.2)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 8, padding: "6px 10px", fontSize: 11, color: "#e8f5ee", fontFamily: "inherit", outline: "none" }} />
+          style={{ flex: 1, background: "rgba(0,0,0,0.2)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 8, padding: "6px 10px", fontSize: 11, color: "#eaf1f8", fontFamily: "inherit", outline: "none" }} />
         <button onClick={addItem} className="btn-primary" style={{ padding: "6px 12px", fontSize: 11 }}>Add</button>
       </div>
     </div>
@@ -924,7 +953,7 @@ function MonitoringHistory({ log, onSave }) {
   };
   const remove = (id) => onSave(list.filter((x) => x.id !== id));
   const sorted = [...list].sort((a, b) => (a.date || "").localeCompare(b.date || ""));
-  const inp = { background: "rgba(0,0,0,0.2)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 8, padding: "7px 10px", fontSize: 12, color: "#e8f5ee", fontFamily: "inherit", outline: "none", boxSizing: "border-box" };
+  const inp = { background: "rgba(0,0,0,0.2)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 8, padding: "7px 10px", fontSize: 12, color: "#eaf1f8", fontFamily: "inherit", outline: "none", boxSizing: "border-box" };
 
   return (
     <div onClick={(e) => e.stopPropagation()} style={{ borderTop: "1px dashed rgba(255,255,255,0.1)", paddingTop: 10 }}>
@@ -936,14 +965,14 @@ function MonitoringHistory({ log, onSave }) {
             <div key={e.id} style={{ display: "flex", gap: 8, alignItems: "flex-start", padding: "6px 10px", borderRadius: 8, background: "rgba(0,0,0,0.15)", borderLeft: "3px solid #60a5fa" }}>
               <div style={{ flex: 1, minWidth: 0 }}>
                 <p style={{ fontSize: 11, fontWeight: 700, color: "#60a5fa" }}>📅 {fmtDate(e.date)}</p>
-                <p style={{ fontSize: 12, color: "rgba(220,245,230,0.85)", marginTop: 1, lineHeight: 1.4 }}>{e.note}</p>
+                <p style={{ fontSize: 12, color: "rgba(222,234,246,0.85)", marginTop: 1, lineHeight: 1.4 }}>{e.note}</p>
               </div>
               <button onClick={() => remove(e.id)} style={{ background: "none", border: "none", cursor: "pointer", color: "rgba(251,113,133,0.5)", fontSize: 12, padding: 0 }}>✕</button>
             </div>
           ))}
         </div>
       ) : (
-        <p style={{ fontSize: 11, color: "rgba(220,245,230,0.3)", marginBottom: 8 }}>Wala pang naka-log. Mag-type sa ibaba. ↓</p>
+        <p style={{ fontSize: 11, color: "rgba(222,234,246,0.3)", marginBottom: 8 }}>Wala pang naka-log. Mag-type sa ibaba. ↓</p>
       )}
 
       {/* Add — type remark + date */}
@@ -953,7 +982,7 @@ function MonitoringHistory({ log, onSave }) {
           placeholder="I-type ang remark... hal. Napending — kulang Court Cert / Na-resubmit na / Na-pasa sa CENRO / Approved ni Engr. Cruz"
           style={{ ...inp, width: "100%", resize: "vertical" }} />
         <button onClick={add} disabled={!text.trim()}
-          style={{ fontSize: 11, fontWeight: 700, padding: "8px 0", borderRadius: 10, border: "none", cursor: text.trim() ? "pointer" : "not-allowed", fontFamily: "inherit", background: text.trim() ? "#60a5fa" : "rgba(255,255,255,0.1)", color: text.trim() ? "#0a1a13" : "rgba(220,245,230,0.4)" }}>
+          style={{ fontSize: 11, fontWeight: 700, padding: "8px 0", borderRadius: 10, border: "none", cursor: text.trim() ? "pointer" : "not-allowed", fontFamily: "inherit", background: text.trim() ? "#60a5fa" : "rgba(255,255,255,0.1)", color: text.trim() ? "#0c1a29" : "rgba(222,234,246,0.4)" }}>
           ➕ I-add sa History
         </button>
       </div>
@@ -1064,7 +1093,13 @@ function ApprovalTrackerCard({ client, data, setCaseStore, isAdmin = false }) {
 
   const setStepField = async (stepId, field, val) => {
     const current = trackerData[stepId] || {};
-    const updated = { ...trackerData, [stepId]: { ...current, [field]: val } };
+    const next = { ...current, [field]: val };
+    // Itala kung KAILAN nagbago ang status — ito ang batayan ng "X araw walang galaw"
+    // sa DENR Monitoring.
+    if (field === "approvalRemarks" && val !== (current.approvalRemarks || "")) {
+      next.statusChangedAt = new Date().toLocaleDateString("en-CA");
+    }
+    const updated = { ...trackerData, [stepId]: next };
     const newData = { ...data, trackerSteps: updated };
     setCaseStore(p => ({ ...p, [client]: newData }));
     await saveCase(client, newData);
@@ -1098,18 +1133,18 @@ function ApprovalTrackerCard({ client, data, setCaseStore, isAdmin = false }) {
           {isAdmin && (
             <button onClick={() => { setDraftSteps(steps); setEditMode(!editMode); }}
               style={{ fontSize: 11, fontWeight: 700, padding: "7px 12px", borderRadius: 999, border: editMode ? "none" : "1px solid rgba(96,165,250,0.4)", cursor: "pointer", fontFamily: "inherit", whiteSpace: "nowrap",
-                background: editMode ? "#60a5fa" : "transparent", color: editMode ? "#0a1a13" : "#60a5fa" }}>
+                background: editMode ? "#60a5fa" : "transparent", color: editMode ? "#0c1a29" : "#60a5fa" }}>
               {editMode ? "✖ Isara" : "✏️ Edit Steps"}
             </button>
           )}
           <button onClick={broadcastUpdate} disabled={updStatus === "sending"}
             style={{ fontSize: 11, fontWeight: 700, padding: "7px 14px", borderRadius: 999, border: "none", cursor: "pointer", fontFamily: "inherit", transition: "all 0.15s", whiteSpace: "nowrap",
-              background: updStatus === "sent" ? "rgba(52,211,153,0.2)" : "#fbbf24", color: updStatus === "sent" ? "#34d399" : "#0a1a13", opacity: updStatus === "sending" ? 0.6 : 1 }}>
+              background: updStatus === "sent" ? "rgba(52,211,153,0.2)" : "#fbbf24", color: updStatus === "sent" ? "#34d399" : "#0c1a29", opacity: updStatus === "sending" ? 0.6 : 1 }}>
             {updStatus === "sending" ? "📤 Sine-send..." : updStatus === "sent" ? "✅ Na-update!" : "🔔 Send Update"}
           </button>
           <div style={{ textAlign: "right" }}>
             <p style={{ fontSize: 20, fontWeight: 800, color: isCompleted ? "#34d399" : "#fbbf24" }}>{pct}%</p>
-            <p style={{ fontSize: 10, color: "rgba(220,245,230,0.4)" }}>{doneCount}/{steps.length} steps</p>
+            <p style={{ fontSize: 10, color: "rgba(222,234,246,0.4)" }}>{doneCount}/{steps.length} steps</p>
           </div>
         </div>
       </div>
@@ -1118,7 +1153,7 @@ function ApprovalTrackerCard({ client, data, setCaseStore, isAdmin = false }) {
       {editMode && (
         <div style={{ background: "rgba(96,165,250,0.06)", border: "1px solid rgba(96,165,250,0.25)", borderRadius: 14, padding: 14, marginBottom: 18 }}>
           <p style={{ fontSize: 11, fontWeight: 800, color: "#60a5fa", marginBottom: 4 }}>✏️ I-edit ang Process Steps</p>
-          <p style={{ fontSize: 10, color: "rgba(220,245,230,0.4)", marginBottom: 12 }}>
+          <p style={{ fontSize: 10, color: "rgba(222,234,246,0.4)", marginBottom: 12 }}>
             Iba ang haba ng proseso ng Titled vs Untitled/Tax Dec — pwede mong baguhin dito. Ang mga steps na ito ay para sa case na ito lang.
           </p>
           <div style={{ display: "flex", flexDirection: "column", gap: 8, marginBottom: 12 }}>
@@ -1132,9 +1167,9 @@ function ApprovalTrackerCard({ client, data, setCaseStore, isAdmin = false }) {
                 </div>
                 <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 5 }}>
                   <input value={s.label} onChange={e => { const d = [...draftSteps]; d[i] = { ...d[i], label: e.target.value }; setDraftSteps(d); }}
-                    placeholder="Pangalan ng step (hal. 📤 Submitted sa CENRO)" style={{ width: "100%", background: "rgba(0,0,0,0.25)", border: "1px solid rgba(255,255,255,0.12)", borderRadius: 8, padding: "6px 10px", fontSize: 12, fontWeight: 700, color: "#e8f5ee", fontFamily: "inherit", outline: "none", boxSizing: "border-box" }} />
+                    placeholder="Pangalan ng step (hal. 📤 Submitted sa CENRO)" style={{ width: "100%", background: "rgba(0,0,0,0.25)", border: "1px solid rgba(255,255,255,0.12)", borderRadius: 8, padding: "6px 10px", fontSize: 12, fontWeight: 700, color: "#eaf1f8", fontFamily: "inherit", outline: "none", boxSizing: "border-box" }} />
                   <input value={s.detail || ""} onChange={e => { const d = [...draftSteps]; d[i] = { ...d[i], detail: e.target.value }; setDraftSteps(d); }}
-                    placeholder="Detalye (optional)" style={{ width: "100%", background: "rgba(0,0,0,0.2)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: 8, padding: "5px 10px", fontSize: 11, color: "rgba(220,245,230,0.7)", fontFamily: "inherit", outline: "none", boxSizing: "border-box" }} />
+                    placeholder="Detalye (optional)" style={{ width: "100%", background: "rgba(0,0,0,0.2)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: 8, padding: "5px 10px", fontSize: 11, color: "rgba(222,234,246,0.7)", fontFamily: "inherit", outline: "none", boxSizing: "border-box" }} />
                 </div>
                 <button onClick={() => setDraftSteps(draftSteps.filter((_, idx) => idx !== i))}
                   style={{ background: "none", border: "none", cursor: "pointer", color: "rgba(251,113,133,0.6)", fontSize: 15, padding: "2px 4px" }}>🗑</button>
@@ -1147,9 +1182,9 @@ function ApprovalTrackerCard({ client, data, setCaseStore, isAdmin = false }) {
           </button>
           <div style={{ display: "flex", gap: 8 }}>
             <button onClick={async () => { await saveCustomSteps(draftSteps); setEditMode(false); }}
-              style={{ flex: 1, fontSize: 12, fontWeight: 700, padding: "10px 0", borderRadius: 10, border: "none", cursor: "pointer", fontFamily: "inherit", background: "#34d399", color: "#0a1a13" }}>💾 I-save ang Steps</button>
+              style={{ flex: 1, fontSize: 12, fontWeight: 700, padding: "10px 0", borderRadius: 10, border: "none", cursor: "pointer", fontFamily: "inherit", background: "#34d399", color: "#0c1a29" }}>💾 I-save ang Steps</button>
             <button onClick={resetToDefault}
-              style={{ fontSize: 12, fontWeight: 700, padding: "10px 14px", borderRadius: 10, border: "1px solid rgba(255,255,255,0.15)", cursor: "pointer", fontFamily: "inherit", background: "transparent", color: "rgba(220,245,230,0.7)" }}>↺ Default</button>
+              style={{ fontSize: 12, fontWeight: 700, padding: "10px 14px", borderRadius: 10, border: "1px solid rgba(255,255,255,0.15)", cursor: "pointer", fontFamily: "inherit", background: "transparent", color: "rgba(222,234,246,0.7)" }}>↺ Default</button>
           </div>
         </div>
       )}
@@ -1174,24 +1209,24 @@ function ApprovalTrackerCard({ client, data, setCaseStore, isAdmin = false }) {
               <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
                 <button onClick={(e) => { e.stopPropagation(); toggleStep(step.id); }} style={{
                   width: 28, height: 28, borderRadius: "50%", border: isDone ? "none" : "2px solid rgba(255,255,255,0.2)",
-                  background: isDone ? "#34d399" : "transparent", color: isDone ? "#0a1a13" : "rgba(220,245,230,0.3)",
+                  background: isDone ? "#34d399" : "transparent", color: isDone ? "#0c1a29" : "rgba(222,234,246,0.3)",
                   fontWeight: 800, fontSize: 13, cursor: "pointer", flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center",
                   fontFamily: "inherit",
                 }}>
                   {isDone ? "✓" : idx + 1}
                 </button>
                 <div style={{ flex: 1 }}>
-                  <p style={{ fontSize: 13, fontWeight: 700, color: isDone ? "#34d399" : prevDone ? "#e8f5ee" : "rgba(220,245,230,0.4)" }}>
+                  <p style={{ fontSize: 13, fontWeight: 700, color: isDone ? "#34d399" : prevDone ? "#eaf1f8" : "rgba(222,234,246,0.4)" }}>
                     {step.label}
                   </p>
-                  <p style={{ fontSize: 11, color: "rgba(220,245,230,0.35)", marginTop: 2 }}>{step.detail}</p>
+                  <p style={{ fontSize: 11, color: "rgba(222,234,246,0.35)", marginTop: 2 }}>{step.detail}</p>
                   {sd.stepNote && expandedStep !== step.id && <p style={{ fontSize: 11, color: "#fbbf24", marginTop: 3 }}>📝 {sd.stepNote}</p>}
                   {sd.monitoringNotes && expandedStep !== step.id && <p style={{ fontSize: 11, color: "#60a5fa", marginTop: 3 }}>📝 {sd.monitoringNotes}</p>}
                 </div>
                 {isDone && sd.doneAt && (
                   <span style={{ fontSize: 10, color: "#34d399", fontWeight: 600, whiteSpace: "nowrap" }}>✓ {sd.doneAt}</span>
                 )}
-                <span style={{ fontSize: 12, color: "rgba(220,245,230,0.35)", marginLeft: 4 }}>
+                <span style={{ fontSize: 12, color: "rgba(222,234,246,0.35)", marginLeft: 4 }}>
                   {expandedStep === step.id ? "▲" : "▼"}
                 </span>
               </div>
@@ -1199,9 +1234,9 @@ function ApprovalTrackerCard({ client, data, setCaseStore, isAdmin = false }) {
               {/* Date of release input */}
               {step.hasDate && isDone && (
                 <div style={{ marginTop: 10, paddingLeft: 40 }}>
-                  <p style={{ fontSize: 10, color: "rgba(220,245,230,0.4)", marginBottom: 4 }}>📅 Date:</p>
+                  <p style={{ fontSize: 10, color: "rgba(222,234,246,0.4)", marginBottom: 4 }}>📅 Date:</p>
                   <input type="date" value={sd.dateValue || ""} onChange={e => setStepField(step.id, "dateValue", e.target.value)}
-                    style={{ background: "rgba(0,0,0,0.2)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 8, padding: "5px 10px", fontSize: 12, color: "#e8f5ee", fontFamily: "inherit", outline: "none" }} />
+                    style={{ background: "rgba(0,0,0,0.2)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 8, padding: "5px 10px", fontSize: 12, color: "#eaf1f8", fontFamily: "inherit", outline: "none" }} />
                   {sd.dateValue && <p style={{ fontSize: 11, color: "#34d399", marginTop: 4 }}>{fmtDate(sd.dateValue)}</p>}
                 </div>
               )}
@@ -1209,9 +1244,9 @@ function ApprovalTrackerCard({ client, data, setCaseStore, isAdmin = false }) {
               {/* Trans ID input */}
               {step.hasInput === "transId" && (isDone || prevDone) && (
                 <div style={{ marginTop: 10, paddingLeft: 40 }}>
-                  <p style={{ fontSize: 10, color: "rgba(220,245,230,0.4)", marginBottom: 4 }}>🔢 Transaction ID:</p>
+                  <p style={{ fontSize: 10, color: "rgba(222,234,246,0.4)", marginBottom: 4 }}>🔢 Transaction ID:</p>
                   <DebouncedField value={sd.transId || ""} onCommit={val => setStepField(step.id, "transId", val)}
-                    placeholder="i-type ang Trans ID..." style={{ background: "rgba(0,0,0,0.25)", border: "1.5px solid rgba(52,211,153,0.3)", borderRadius: 10, padding: "8px 12px", fontSize: 13, color: "#e8f5ee", fontFamily: "inherit", outline: "none", width: "100%", fontWeight: 600 }} />
+                    placeholder="i-type ang Trans ID..." style={{ background: "rgba(0,0,0,0.25)", border: "1.5px solid rgba(52,211,153,0.3)", borderRadius: 10, padding: "8px 12px", fontSize: 13, color: "#eaf1f8", fontFamily: "inherit", outline: "none", width: "100%", fontWeight: 600 }} />
                   {sd.transId && <p style={{ fontSize: 12, color: "#34d399", marginTop: 5, fontWeight: 700 }}>✓ {sd.transId}</p>}
                 </div>
               )}
@@ -1228,10 +1263,10 @@ function ApprovalTrackerCard({ client, data, setCaseStore, isAdmin = false }) {
 
                   {/* Status dropdown */}
                   <div>
-                    <p style={{ fontSize: 10, color: "rgba(220,245,230,0.4)", marginBottom: 4 }}>📌 Status:</p>
+                    <p style={{ fontSize: 10, color: "rgba(222,234,246,0.4)", marginBottom: 4 }}>📌 Status:</p>
                     <select value={sd.approvalRemarks || ""} onChange={e => { e.stopPropagation(); setStepField(step.id, "approvalRemarks", e.target.value); }}
                       onClick={e => e.stopPropagation()}
-                      style={{ width: "100%", background: "rgba(0,0,0,0.2)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 8, padding: "7px 10px", fontSize: 12, color: "#e8f5ee", fontFamily: "inherit", outline: "none", cursor: "pointer" }}>
+                      style={{ width: "100%", background: "rgba(0,0,0,0.2)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 8, padding: "7px 10px", fontSize: 12, color: "#eaf1f8", fontFamily: "inherit", outline: "none", cursor: "pointer" }}>
                       <option value="">-- Piliin ang status --</option>
                       <option value="Pending">⏳ Pending</option>
                       <option value="For Compliance">⚠️ For Compliance</option>
@@ -1249,24 +1284,24 @@ function ApprovalTrackerCard({ client, data, setCaseStore, isAdmin = false }) {
                   {/* Reason for pending */}
                   {(sd.approvalRemarks === "Pending" || sd.approvalRemarks === "For Compliance" || sd.approvalRemarks === "For Resubmission") && (
                     <div>
-                      <p style={{ fontSize: 10, color: "rgba(220,245,230,0.4)", marginBottom: 4 }}>❓ Bakit napending / kulang:</p>
+                      <p style={{ fontSize: 10, color: "rgba(222,234,246,0.4)", marginBottom: 4 }}>❓ Bakit napending / kulang:</p>
                       <DebouncedField value={sd.pendingReason || ""} onCommit={val => setStepField(step.id, "pendingReason", val)}
                         onClick={e => e.stopPropagation()}
-                        placeholder="e.g. Kulang ang Court Certificate..." style={{ width: "100%", background: "rgba(0,0,0,0.2)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 8, padding: "7px 10px", fontSize: 12, color: "#e8f5ee", fontFamily: "inherit", outline: "none" }} />
+                        placeholder="e.g. Kulang ang Court Certificate..." style={{ width: "100%", background: "rgba(0,0,0,0.2)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 8, padding: "7px 10px", fontSize: 12, color: "#eaf1f8", fontFamily: "inherit", outline: "none" }} />
                     </div>
                   )}
 
                   {/* Free-text remarks — ano ang nangyari sa Regional Office */}
                   <div>
-                    <p style={{ fontSize: 10, color: "rgba(220,245,230,0.4)", marginBottom: 4 }}>📝 Remarks — ano ang nangyari sa Regional Office:</p>
+                    <p style={{ fontSize: 10, color: "rgba(222,234,246,0.4)", marginBottom: 4 }}>📝 Remarks — ano ang nangyari sa Regional Office:</p>
                     <DebouncedField multiline value={sd.monitoringNotes || ""} onCommit={val => setStepField(step.id, "monitoringNotes", val)}
                       onClick={e => e.stopPropagation()} rows={3}
                       placeholder="e.g. Binisita 7/7 — sabi ng evaluator, nasa signing na ng RTD ang plan..."
-                      style={{ width: "100%", background: "rgba(0,0,0,0.2)", border: "1px solid rgba(96,165,250,0.3)", borderRadius: 8, padding: "7px 10px", fontSize: 12, color: "#e8f5ee", fontFamily: "inherit", outline: "none", resize: "vertical", boxSizing: "border-box" }} />
+                      style={{ width: "100%", background: "rgba(0,0,0,0.2)", border: "1px solid rgba(96,165,250,0.3)", borderRadius: 8, padding: "7px 10px", fontSize: 12, color: "#eaf1f8", fontFamily: "inherit", outline: "none", resize: "vertical", boxSizing: "border-box" }} />
                     {sd.monitoringNotes && (
                       <button onClick={(e) => { e.stopPropagation(); broadcastRemarks(sd); }} disabled={tgStatus === "sending"}
                         style={{ marginTop: 8, fontSize: 11, fontWeight: 700, padding: "7px 14px", borderRadius: 999, border: "none", cursor: "pointer", fontFamily: "inherit", transition: "all 0.15s",
-                          background: tgStatus === "sent" ? "rgba(52,211,153,0.2)" : "#60a5fa", color: tgStatus === "sent" ? "#34d399" : "#0a1a13", opacity: tgStatus === "sending" ? 0.6 : 1 }}>
+                          background: tgStatus === "sent" ? "rgba(52,211,153,0.2)" : "#60a5fa", color: tgStatus === "sent" ? "#34d399" : "#0c1a29", opacity: tgStatus === "sending" ? 0.6 : 1 }}>
                         {tgStatus === "sending" ? "📤 Sine-send..." : tgStatus === "sent" ? "✅ Na-send sa Telegram (ikaw + team)!" : "📲 I-send sa Telegram (Admin + Employees)"}
                       </button>
                     )}
@@ -1274,20 +1309,20 @@ function ApprovalTrackerCard({ client, data, setCaseStore, isAdmin = false }) {
 
                   {/* Date ng natanggap ang remarks */}
                   <div>
-                    <p style={{ fontSize: 10, color: "rgba(220,245,230,0.4)", marginBottom: 4 }}>📅 Date na natanggap ang remarks:</p>
+                    <p style={{ fontSize: 10, color: "rgba(222,234,246,0.4)", marginBottom: 4 }}>📅 Date na natanggap ang remarks:</p>
                     <input type="date" value={sd.remarksDate || ""} onChange={e => setStepField(step.id, "remarksDate", e.target.value)}
                       onClick={e => e.stopPropagation()}
-                      style={{ background: "rgba(0,0,0,0.2)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 8, padding: "5px 10px", fontSize: 12, color: "#e8f5ee", fontFamily: "inherit", outline: "none" }} />
+                      style={{ background: "rgba(0,0,0,0.2)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 8, padding: "5px 10px", fontSize: 12, color: "#eaf1f8", fontFamily: "inherit", outline: "none" }} />
                     {sd.remarksDate && <p style={{ fontSize: 11, color: "#34d399", marginTop: 3 }}>{fmtDate(sd.remarksDate)}</p>}
                   </div>
 
                   {/* Date ng re-submit */}
                   {(sd.approvalRemarks === "For Compliance" || sd.approvalRemarks === "For Resubmission") && (
                     <div>
-                      <p style={{ fontSize: 10, color: "rgba(220,245,230,0.4)", marginBottom: 4 }}>🔄 Date ng Re-submit:</p>
+                      <p style={{ fontSize: 10, color: "rgba(222,234,246,0.4)", marginBottom: 4 }}>🔄 Date ng Re-submit:</p>
                       <input type="date" value={sd.resubmitDate || ""} onChange={e => setStepField(step.id, "resubmitDate", e.target.value)}
                         onClick={e => e.stopPropagation()}
-                        style={{ background: "rgba(0,0,0,0.2)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 8, padding: "5px 10px", fontSize: 12, color: "#e8f5ee", fontFamily: "inherit", outline: "none" }} />
+                        style={{ background: "rgba(0,0,0,0.2)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 8, padding: "5px 10px", fontSize: 12, color: "#eaf1f8", fontFamily: "inherit", outline: "none" }} />
                       {sd.resubmitDate && <p style={{ fontSize: 11, color: "#60a5fa", marginTop: 3 }}>🔄 Re-submit: {fmtDate(sd.resubmitDate)}</p>}
                     </div>
                   )}
@@ -1303,7 +1338,7 @@ function ApprovalTrackerCard({ client, data, setCaseStore, isAdmin = false }) {
                   <p style={{ fontSize: 10, color: "#fbbf24", fontWeight: 700, marginBottom: 4 }}>📝 Remarks / Notes:</p>
                   <DebouncedField value={sd.stepNote || ""} onCommit={val => setStepField(step.id, "stepNote", val)}
                     placeholder="I-type ang remarks para sa step na ito..."
-                    style={{ width: "100%", background: "rgba(0,0,0,0.2)", border: "1px solid rgba(251,191,36,0.3)", borderRadius: 8, padding: "7px 10px", fontSize: 12, color: "#e8f5ee", fontFamily: "inherit", outline: "none", boxSizing: "border-box" }} />
+                    style={{ width: "100%", background: "rgba(0,0,0,0.2)", border: "1px solid rgba(251,191,36,0.3)", borderRadius: 8, padding: "7px 10px", fontSize: 12, color: "#eaf1f8", fontFamily: "inherit", outline: "none", boxSizing: "border-box" }} />
                 </div>
               )}
             </div>
@@ -1314,7 +1349,7 @@ function ApprovalTrackerCard({ client, data, setCaseStore, isAdmin = false }) {
       {isCompleted && (
         <div style={{ marginTop: 16, borderRadius: 14, background: "rgba(52,211,153,0.1)", border: "1px solid rgba(52,211,153,0.3)", padding: "14px 16px", textAlign: "center" }}>
           <p style={{ fontSize: 16, fontWeight: 800, color: "#34d399" }}>🎉 COMPLETED!</p>
-          <p style={{ fontSize: 12, color: "rgba(220,245,230,0.5)", marginTop: 4 }}>Tapos na ang lahat ng steps para kay {caseClientName(client)}!</p>
+          <p style={{ fontSize: 12, color: "rgba(222,234,246,0.5)", marginTop: 4 }}>Tapos na ang lahat ng steps para kay {caseClientName(client)}!</p>
         </div>
       )}
     </Card>
@@ -1333,26 +1368,26 @@ function SurveyRequirementsCard({ data, client, toggle, addReq, removeReq, updat
           <p className="eyebrow">Survey Authority</p>
           <h3 className="section-title">📁 Requirements</h3>
         </div>
-        <span style={{ fontSize: 12, color: "rgba(220,245,230,0.45)", marginTop: 4 }}>{reqDone}/{checklist.length} done</span>
+        <span style={{ fontSize: 12, color: "rgba(222,234,246,0.45)", marginTop: 4 }}>{reqDone}/{checklist.length} done</span>
       </div>
       <div style={{ display: "flex", flexDirection: "column", gap: 8, marginBottom: 12 }}>
         {checklist.length === 0 && (
-          <p style={{ fontSize: 12, color: "rgba(220,245,230,0.3)", textAlign: "center", padding: "12px 0" }}>Wala pang requirements. Mag-add sa baba. 👇</p>
+          <p style={{ fontSize: 12, color: "rgba(222,234,246,0.3)", textAlign: "center", padding: "12px 0" }}>Wala pang requirements. Mag-add sa baba. 👇</p>
         )}
         {checklist.map((item, i) => (
           <div key={item.name + i} style={{ borderRadius: 12, border: item.status === "Completed" ? "1px solid rgba(52,211,153,0.25)" : "1px solid rgba(255,255,255,0.08)", background: item.status === "Completed" ? "rgba(52,211,153,0.05)" : "rgba(0,0,0,0.1)", overflow: "hidden" }}>
             <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "10px 12px" }}>
-              <button onClick={() => toggle(i)} style={{ width: 24, height: 24, borderRadius: "50%", border: item.status === "Completed" ? "none" : "2px solid rgba(255,255,255,0.2)", background: item.status === "Completed" ? "#34d399" : "transparent", color: item.status === "Completed" ? "#0a1a13" : "transparent", fontWeight: 800, fontSize: 12, cursor: "pointer", flexShrink: 0, fontFamily: "inherit", display: "flex", alignItems: "center", justifyContent: "center" }}>✓</button>
+              <button onClick={() => toggle(i)} style={{ width: 24, height: 24, borderRadius: "50%", border: item.status === "Completed" ? "none" : "2px solid rgba(255,255,255,0.2)", background: item.status === "Completed" ? "#34d399" : "transparent", color: item.status === "Completed" ? "#0c1a29" : "transparent", fontWeight: 800, fontSize: 12, cursor: "pointer", flexShrink: 0, fontFamily: "inherit", display: "flex", alignItems: "center", justifyContent: "center" }}>✓</button>
               <p style={{ flex: 1, fontSize: 13, fontWeight: 500, textDecoration: item.status === "Completed" ? "line-through" : "none", opacity: item.status === "Completed" ? 0.45 : 1 }}>{item.name}</p>
               {item.remark && <span style={{ fontSize: 10, color: "#fbbf24", maxWidth: 100, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>📝 {item.remark}</span>}
-              <button onClick={() => setExpandedIdx(expandedIdx === i ? null : i)} style={{ background: "none", border: "none", cursor: "pointer", color: expandedIdx === i ? "#60a5fa" : "rgba(220,245,230,0.3)", fontSize: 12, padding: "0 4px", fontFamily: "inherit" }}>📝</button>
+              <button onClick={() => setExpandedIdx(expandedIdx === i ? null : i)} style={{ background: "none", border: "none", cursor: "pointer", color: expandedIdx === i ? "#60a5fa" : "rgba(222,234,246,0.3)", fontSize: 12, padding: "0 4px", fontFamily: "inherit" }}>📝</button>
               <button onClick={() => removeReq(i)} style={{ background: "none", border: "none", cursor: "pointer", color: "rgba(251,113,133,0.5)", fontSize: 14, padding: "0 4px", fontFamily: "inherit" }}>✕</button>
             </div>
             {expandedIdx === i && (
               <div style={{ padding: "0 12px 10px 44px" }}>
                 <DebouncedField value={item.remark || ""} onCommit={val => updateReqRemark(i, val)}
                   placeholder="Add remarks / notes (e.g. CTC, pending, etc.)"
-                  style={{ width: "100%", background: "rgba(0,0,0,0.15)", border: "1px solid rgba(251,191,36,0.3)", borderRadius: 8, padding: "6px 10px", fontSize: 11, color: "#e8f5ee", fontFamily: "inherit", outline: "none", boxSizing: "border-box" }} />
+                  style={{ width: "100%", background: "rgba(0,0,0,0.15)", border: "1px solid rgba(251,191,36,0.3)", borderRadius: 8, padding: "6px 10px", fontSize: 11, color: "#eaf1f8", fontFamily: "inherit", outline: "none", boxSizing: "border-box" }} />
               </div>
             )}
           </div>
@@ -1362,7 +1397,7 @@ function SurveyRequirementsCard({ data, client, toggle, addReq, removeReq, updat
         <input value={newReq} onChange={e => setNewReq(e.target.value)}
           onKeyDown={e => { if (e.key === "Enter" && newReq.trim()) { addReq(newReq); setNewReq(""); } }}
           placeholder="+ Mag-add ng requirement..."
-          style={{ flex: 1, background: "rgba(0,0,0,0.15)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 10, padding: "8px 12px", fontSize: 12, color: "#e8f5ee", fontFamily: "inherit", outline: "none" }} />
+          style={{ flex: 1, background: "rgba(0,0,0,0.15)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 10, padding: "8px 12px", fontSize: 12, color: "#eaf1f8", fontFamily: "inherit", outline: "none" }} />
         <button onClick={() => { if (newReq.trim()) { addReq(newReq); setNewReq(""); } }} className="btn-primary" style={{ padding: "8px 14px", fontSize: 12 }}>Add</button>
       </div>
     </Card>
@@ -1513,7 +1548,7 @@ function ClientSmsCard({ client, data, currentUser }) {
         </div>
       )}
       {contactNum && !showCompose && (
-        <p style={{ fontSize: 11, color: "rgba(220,245,230,0.4)", marginBottom: 14 }}>📱 {contactNum}</p>
+        <p style={{ fontSize: 11, color: "rgba(222,234,246,0.4)", marginBottom: 14 }}>📱 {contactNum}</p>
       )}
 
       {/* Compose Section */}
@@ -1534,8 +1569,8 @@ function ClientSmsCard({ client, data, currentUser }) {
           {/* Message editor */}
           <textarea value={msgText} onChange={e => setMsgText(e.target.value)} rows={5}
             placeholder="I-type o i-edit ang mensahe..."
-            style={{ width: "100%", background: "rgba(0,0,0,0.2)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 12, padding: "10px 12px", fontSize: 12, color: "#e8f5ee", fontFamily: "inherit", outline: "none", resize: "vertical", boxSizing: "border-box", lineHeight: 1.6 }} />
-          <p style={{ fontSize: 10, color: "rgba(220,245,230,0.3)", marginTop: 4, marginBottom: 10 }}>
+            style={{ width: "100%", background: "rgba(0,0,0,0.2)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 12, padding: "10px 12px", fontSize: 12, color: "#eaf1f8", fontFamily: "inherit", outline: "none", resize: "vertical", boxSizing: "border-box", lineHeight: 1.6 }} />
+          <p style={{ fontSize: 10, color: "rgba(222,234,246,0.3)", marginTop: 4, marginBottom: 10 }}>
             📱 Ipapadala sa: {contactNum || "—"} · {msgText.length} characters
           </p>
           {/* Status feedback */}
@@ -1565,7 +1600,7 @@ function ClientSmsCard({ client, data, currentUser }) {
       {/* SMS Log */}
       {smsLog.length > 0 ? (
         <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-          <p style={{ fontSize: 10, fontWeight: 700, letterSpacing: "0.15em", textTransform: "uppercase", color: "rgba(220,245,230,0.35)", marginBottom: 4 }}>
+          <p style={{ fontSize: 10, fontWeight: 700, letterSpacing: "0.15em", textTransform: "uppercase", color: "rgba(222,234,246,0.35)", marginBottom: 4 }}>
             📨 SMS History ({smsLog.length})
           </p>
           {smsLog.map(log => (
@@ -1574,15 +1609,15 @@ function ClientSmsCard({ client, data, currentUser }) {
                 <span style={{ fontSize: 10, fontWeight: 700, color: log.status === "Sent" ? "#34d399" : "#fb7185" }}>
                   {log.status === "Sent" ? "✅ Sent" : "❌ Failed"}
                 </span>
-                <span style={{ fontSize: 10, color: "rgba(220,245,230,0.35)" }}>{log.sentAt}</span>
+                <span style={{ fontSize: 10, color: "rgba(222,234,246,0.35)" }}>{log.sentAt}</span>
               </div>
-              <p style={{ fontSize: 12, color: "rgba(220,245,230,0.7)", lineHeight: 1.6, marginBottom: 4 }}>{log.message}</p>
-              <p style={{ fontSize: 10, color: "rgba(220,245,230,0.3)" }}>👤 {log.sentBy} · 📱 {log.contact}</p>
+              <p style={{ fontSize: 12, color: "rgba(222,234,246,0.7)", lineHeight: 1.6, marginBottom: 4 }}>{log.message}</p>
+              <p style={{ fontSize: 10, color: "rgba(222,234,246,0.3)" }}>👤 {log.sentBy} · 📱 {log.contact}</p>
             </div>
           ))}
         </div>
       ) : (
-        <p style={{ fontSize: 12, color: "rgba(220,245,230,0.25)", textAlign: "center", padding: "16px 0" }}>
+        <p style={{ fontSize: 12, color: "rgba(222,234,246,0.25)", textAlign: "center", padding: "16px 0" }}>
           Wala pang SMS na napadala kay {client}.
         </p>
       )}
@@ -1591,6 +1626,7 @@ function ClientSmsCard({ client, data, currentUser }) {
 }
 
 function DashboardPage({ client: clientProp, caseStore, setCaseStore, currentUser }) {
+  const denrCtx = React.useContext(DenrContext);
   // Palaging gumamit ng WASTONG client key. Kung blangko o wala ang napiling client,
   // pumili ng unang may-pangalang case — para hindi masave ang edits sa blangkong "" key.
   const client = (clientProp && caseStore[clientProp]) ? clientProp : (Object.keys(caseStore).find(k => k.trim()) || clientProp || "");
@@ -1599,7 +1635,7 @@ function DashboardPage({ client: clientProp, caseStore, setCaseStore, currentUse
   const [editInfo, setEditInfo] = useState(false);
 
   if (!data.checklist) {
-    return <Card><div style={{ textAlign: "center", padding: "48px 0", color: "rgba(220,245,230,0.3)" }}>
+    return <Card><div style={{ textAlign: "center", padding: "48px 0", color: "rgba(222,234,246,0.3)" }}>
       <div style={{ fontSize: 36, marginBottom: 12 }}>📋</div>
       <p style={{ fontSize: 15, fontWeight: 600, marginBottom: 6 }}>No client selected</p>
       <p style={{ fontSize: 13 }}>Go to Create New Case to register a client, or select one from Quick Select.</p>
@@ -1648,22 +1684,22 @@ function DashboardPage({ client: clientProp, caseStore, setCaseStore, currentUse
   const pct = data.checklist?.length ? Math.round((done / data.checklist.length) * 100) : 0;
 
   return (
-    <div style={{ display: "grid", gap: 24, gridTemplateColumns: "1.1fr 0.9fr" }}>
+    <div className="stack-sm" style={{ display: "grid", gap: 24, gridTemplateColumns: "1.1fr 0.9fr" }}>
       <div style={{ display: "flex", flexDirection: "column", gap: 22 }}>
         <Card>
-          <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 12, marginBottom: 20 }}>
-            <div><p className="eyebrow">Client Case Dashboard</p><h3 className="section-title">{caseClientName(client)}{(data?.lotNo || parseCaseKey(client).lot) ? <span style={{ fontSize: 14, color: "#34d399", fontWeight: 700 }}> · 🏷️ Lot {data?.lotNo || parseCaseKey(client).lot}</span> : null}</h3></div>
+          <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 12, flexWrap: "wrap", marginBottom: 20 }}>
+            <div style={{ flex: "1 1 220px", minWidth: 0 }}><p className="eyebrow">Client Case Dashboard</p><h3 className="section-title">{caseClientName(client)}{(data?.lotNo || parseCaseKey(client).lot) ? <span style={{ fontSize: 14, color: "#34d399", fontWeight: 700 }}> · 🏷️ Lot {data?.lotNo || parseCaseKey(client).lot}</span> : null}</h3></div>
             <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
               {isAdmin && (
                 <button onClick={() => setEditInfo(!editInfo)}
-                  style={{ fontSize: 11, fontWeight: 700, padding: "6px 12px", borderRadius: 999, border: editInfo ? "none" : "1px solid rgba(96,165,250,0.4)", cursor: "pointer", fontFamily: "inherit", whiteSpace: "nowrap", background: editInfo ? "#34d399" : "transparent", color: editInfo ? "#0a1a13" : "#60a5fa" }}>
+                  style={{ fontSize: 11, fontWeight: 700, padding: "6px 12px", borderRadius: 999, border: editInfo ? "none" : "1px solid rgba(96,165,250,0.4)", cursor: "pointer", fontFamily: "inherit", whiteSpace: "nowrap", background: editInfo ? "#34d399" : "transparent", color: editInfo ? "#0c1a29" : "#60a5fa" }}>
                   {editInfo ? "✓ Tapos" : "✏️ Edit"}
                 </button>
               )}
               <Badge label={data.caseType} variant="badge-amber" />
             </div>
           </div>
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 170px), 1fr))", gap: 12 }}>
             {editInfo ? (
               <>
                 <div className="info-block">
@@ -1712,7 +1748,7 @@ function DashboardPage({ client: clientProp, caseStore, setCaseStore, currentUse
           </div>
 
           {/* DATE FIELDS */}
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12, marginTop: 12 }}>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 170px), 1fr))", gap: 12, marginTop: 12 }}>
             <div className="info-block">
               <p className="info-label">📅 Date of Survey</p>
               <input type="date" value={data.dateOfSurvey || ""} onChange={(e) => setField("dateOfSurvey", e.target.value)} className="form-input" style={{ marginTop: 6 }} />
@@ -1734,6 +1770,7 @@ function DashboardPage({ client: clientProp, caseStore, setCaseStore, currentUse
       </div>
 
       <div style={{ display: "flex", flexDirection: "column", gap: 22 }}>
+        {isApprovalCaseType(data) && <DenrStatusCard key={client} caseKey={client} data={data} item={denrItem(client, data)} onSave={denrCtx.onUpdate} />}
         <ApprovalTrackerCard client={client} data={data} setCaseStore={setCaseStore} isAdmin={isAdmin} />
         <ClientSmsCard client={client} data={data} currentUser={currentUser} />
 
@@ -1747,9 +1784,9 @@ function DashboardPage({ client: clientProp, caseStore, setCaseStore, currentUse
                 <div key={i} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "8px 12px", borderRadius: 10, background: "rgba(0,0,0,0.1)", border: "1px solid rgba(255,255,255,0.06)" }}>
                   <div>
                     <p style={{ fontSize: 12, fontWeight: 600 }}>{log.field}</p>
-                    <p style={{ fontSize: 11, color: "rgba(220,245,230,0.5)", marginTop: 1 }}>→ {log.value || "—"}</p>
+                    <p style={{ fontSize: 11, color: "rgba(222,234,246,0.5)", marginTop: 1 }}>→ {log.value || "—"}</p>
                   </div>
-                  <p style={{ fontSize: 10, color: "rgba(220,245,230,0.35)" }}>{log.updatedAt}</p>
+                  <p style={{ fontSize: 10, color: "rgba(222,234,246,0.35)" }}>{log.updatedAt}</p>
                 </div>
               ))}
             </div>
@@ -1795,15 +1832,15 @@ function CasesPage({ setClient, setMenu, search, setSearch }) {
         title="Assigned case workload"
         action={<input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search client or lot no." className="search-input" style={{ width: 200 }} />}
       />
-      {filtered.length === 0 && <p style={{ textAlign: "center", padding: "48px 0", color: "rgba(220,245,230,0.3)", fontSize: 14 }}>No cases found for "{search}"</p>}
+      {filtered.length === 0 && <p style={{ textAlign: "center", padding: "48px 0", color: "rgba(222,234,246,0.3)", fontSize: 14 }}>No cases found for "{search}"</p>}
       <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 16 }}>
         {filtered.map((c) => (
           <button key={c.title} onClick={() => { setClient(c.client); setMenu("dashboard"); }} className="case-card">
             <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 12, marginBottom: 14 }}>
               <div style={{ textAlign: "left" }}>
                 <h4 style={{ fontWeight: 600, fontSize: 15, lineHeight: 1.3 }}>{c.title}</h4>
-                <p style={{ fontSize: 12, color: "rgba(220,245,230,0.55)", marginTop: 5 }}>{c.client} · {c.lotNo}</p>
-                <p style={{ fontSize: 11, color: "rgba(220,245,230,0.35)", marginTop: 2 }}>{c.location}</p>
+                <p style={{ fontSize: 12, color: "rgba(222,234,246,0.55)", marginTop: 5 }}>{c.client} · {c.lotNo}</p>
+                <p style={{ fontSize: 11, color: "rgba(222,234,246,0.35)", marginTop: 2 }}>{c.location}</p>
               </div>
               <Badge label={c.status} variant={toneBadge(c.tone)} />
             </div>
@@ -1869,7 +1906,7 @@ function RequirementsPanel({ caseType, files, baseReqs }) {
                   <button onClick={addOther} className="btn-outline" style={{ fontSize: 12, padding: "6px 14px", whiteSpace: "nowrap" }}>+ Add</button>
                 </div>
                 {otherDocs.length === 0 && (
-                  <p style={{ fontSize: 12, color: "rgba(220,245,230,0.3)", padding: "8px 0" }}>No other documents added yet.</p>
+                  <p style={{ fontSize: 12, color: "rgba(222,234,246,0.3)", padding: "8px 0" }}>No other documents added yet.</p>
                 )}
                 <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
                   {otherDocs.map((doc, i) => (
@@ -1877,9 +1914,9 @@ function RequirementsPanel({ caseType, files, baseReqs }) {
                       <p style={{ fontSize: 12, lineHeight: 1.4 }}>📄 {doc}</p>
                       <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
                         <Badge label="Added" variant="badge-violet" />
-                        <button onClick={() => removeOther(i)} style={{ background: "none", border: "none", cursor: "pointer", color: "rgba(220,245,230,0.25)", fontSize: 13 }}
+                        <button onClick={() => removeOther(i)} style={{ background: "none", border: "none", cursor: "pointer", color: "rgba(222,234,246,0.25)", fontSize: 13 }}
                           onMouseOver={(e) => e.currentTarget.style.color = "#fb7185"}
-                          onMouseOut={(e) => e.currentTarget.style.color = "rgba(220,245,230,0.25)"}>✕</button>
+                          onMouseOut={(e) => e.currentTarget.style.color = "rgba(222,234,246,0.25)"}>✕</button>
                       </div>
                     </div>
                   ))}
@@ -1952,7 +1989,7 @@ function DocumentsPage({ client, isAdmin }) {
               className={`folder-card ${activeFolder === f.name ? "folder-active" : ""}`}>
               <div>
                 <p style={{ fontWeight: 600, fontSize: 13 }}>📁 {f.name}</p>
-                <p style={{ fontSize: 11, color: "rgba(220,245,230,0.45)", marginTop: 2 }}>{f.count} files</p>
+                <p style={{ fontSize: 11, color: "rgba(222,234,246,0.45)", marginTop: 2 }}>{f.count} files</p>
               </div>
               {activeFolder === f.name && <span style={{ color: "#fbbf24", fontSize: 10 }}>●</span>}
             </button>
@@ -1994,7 +2031,7 @@ function DocumentsPage({ client, isAdmin }) {
                 </div>
                 <div onClick={() => fileRef.current?.click()}
                   style={{ border: "2px dashed rgba(255,255,255,0.12)", borderRadius: 14, padding: "16px", textAlign: "center", cursor: "pointer" }}>
-                  <p style={{ fontSize: 13, color: "rgba(220,245,230,0.4)" }}>📎 Click to attach file (PDF, JPG, PNG)</p>
+                  <p style={{ fontSize: 13, color: "rgba(222,234,246,0.4)" }}>📎 Click to attach file (PDF, JPG, PNG)</p>
                   <input ref={fileRef} type="file" style={{ display: "none" }} accept=".pdf,.jpg,.jpeg,.png" />
                 </div>
                 <button onClick={handleUpload} className="btn-primary" style={{ width: "100%", padding: "11px 0" }}>Upload to Folder</button>
@@ -2004,7 +2041,7 @@ function DocumentsPage({ client, isAdmin }) {
 
           {/* Files */}
           {folderFiles.length === 0 ? (
-            <div style={{ textAlign: "center", padding: "40px 0", color: "rgba(220,245,230,0.25)", fontSize: 13 }}>
+            <div style={{ textAlign: "center", padding: "40px 0", color: "rgba(222,234,246,0.25)", fontSize: 13 }}>
               No files in this folder. Upload one above.
             </div>
           ) : (
@@ -2014,11 +2051,11 @@ function DocumentsPage({ client, isAdmin }) {
                   <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 12, marginBottom: 6 }}>
                     <div>
                       <p style={{ fontWeight: 600, fontSize: 13 }}>{file.isReceipt ? "🧾" : "📄"} {file.name}</p>
-                      <p style={{ fontSize: 11, color: "rgba(220,245,230,0.45)", marginTop: 2 }}>{file.type}</p>
+                      <p style={{ fontSize: 11, color: "rgba(222,234,246,0.45)", marginTop: 2 }}>{file.type}</p>
                     </div>
                     <Badge label={file.review} variant={statusBadge(file.review)} />
                   </div>
-                  <p style={{ fontSize: 11, color: "rgba(220,245,230,0.4)", marginBottom: 12 }}>
+                  <p style={{ fontSize: 11, color: "rgba(222,234,246,0.4)", marginBottom: 12 }}>
                     Uploaded {file.date} by {file.by}
                   </p>
                   <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
@@ -2314,7 +2351,7 @@ function SchedulePage({ schedules, setSchedules, caseStore, setCaseStore, setAct
 
   const getDaySchedules = (day) => schedulesThisMonth.filter(s => new Date(s.date).getDate() === day);
 
-  const inputSt = { background: "rgba(0,0,0,0.15)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 10, padding: "8px 12px", fontSize: 12, color: "#e8f5ee", fontFamily: "inherit", outline: "none", width: "100%" };
+  const inputSt = { background: "rgba(0,0,0,0.15)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 10, padding: "8px 12px", fontSize: 12, color: "#eaf1f8", fontFamily: "inherit", outline: "none", width: "100%" };
 
   // Survey type choices for modal
   const SURVEY_TYPES = [
@@ -2414,7 +2451,7 @@ function SchedulePage({ schedules, setSchedules, caseStore, setCaseStore, setAct
         const selectedTypeObj = SURVEY_TYPES.find(t => t.id === pickedType);
         return (
           <div style={{ position: "fixed", inset: 0, zIndex: 200, background: "rgba(0,0,0,0.7)", display: "flex", alignItems: "center", justifyContent: "center", padding: 24 }}>
-            <div style={{ background: "#0f2318", border: "1px solid rgba(52,211,153,0.3)", borderRadius: 28, padding: 28, maxWidth: 480, width: "100%", boxShadow: "0 24px 64px rgba(0,0,0,0.6)" }}>
+            <div style={{ background: "#14273a", border: "1px solid rgba(52,211,153,0.3)", borderRadius: 28, padding: 28, maxWidth: 480, width: "100%", boxShadow: "0 24px 64px rgba(0,0,0,0.6)" }}>
 
               {/* Header */}
               <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", marginBottom: 20 }}>
@@ -2425,9 +2462,9 @@ function SchedulePage({ schedules, setSchedules, caseStore, setCaseStore, setAct
                     {modalStep === 2 && selectedTypeObj?.label}
                     {modalStep === 3 && "Confirm — I-update ang Tracker"}
                   </h3>
-                  <p style={{ fontSize: 12, color: "rgba(220,245,230,0.45)", marginTop: 4 }}>👤 {s.client}{s.lotNo && " · 🏷️ " + s.lotNo}</p>
+                  <p style={{ fontSize: 12, color: "rgba(222,234,246,0.45)", marginTop: 4 }}>👤 {s.client}{s.lotNo && " · 🏷️ " + s.lotNo}</p>
                 </div>
-                <button onClick={closeModal} style={{ background: "none", border: "none", cursor: "pointer", color: "rgba(220,245,230,0.35)", fontSize: 20, padding: "0 0 0 12px" }}>✕</button>
+                <button onClick={closeModal} style={{ background: "none", border: "none", cursor: "pointer", color: "rgba(222,234,246,0.35)", fontSize: 20, padding: "0 0 0 12px" }}>✕</button>
               </div>
 
               {/* ── STEP 1: Pick survey type ── */}
@@ -2446,14 +2483,14 @@ function SchedulePage({ schedules, setSchedules, caseStore, setCaseStore, setAct
                     }} style={{
                       display: "flex", alignItems: "center", justifyContent: "space-between",
                       padding: "13px 16px", borderRadius: 14, border: "1px solid rgba(255,255,255,0.1)",
-                      background: "rgba(255,255,255,0.03)", color: "#e8f5ee",
+                      background: "rgba(255,255,255,0.03)", color: "#eaf1f8",
                       fontFamily: "inherit", fontSize: 14, fontWeight: 600, cursor: "pointer",
                       transition: "all 0.15s", textAlign: "left",
                     }}
                     onMouseOver={e => { e.currentTarget.style.background = "rgba(52,211,153,0.08)"; e.currentTarget.style.borderColor = "rgba(52,211,153,0.3)"; }}
                     onMouseOut={e => { e.currentTarget.style.background = "rgba(255,255,255,0.03)"; e.currentTarget.style.borderColor = "rgba(255,255,255,0.1)"; }}>
                       <span>{t.label}</span>
-                      <span style={{ fontSize: 12, color: "rgba(220,245,230,0.35)" }}>{t.sub ? "›" : "Direct"}</span>
+                      <span style={{ fontSize: 12, color: "rgba(222,234,246,0.35)" }}>{t.sub ? "›" : "Direct"}</span>
                     </button>
                   ))}
                   <button onClick={closeModal} className="btn-outline" style={{ marginTop: 4, padding: "10px 0", fontSize: 12 }}>Skip — Wag muna</button>
@@ -2463,14 +2500,14 @@ function SchedulePage({ schedules, setSchedules, caseStore, setCaseStore, setAct
               {/* ── STEP 2: Pick sub-choice ── */}
               {modalStep === 2 && selectedTypeObj?.sub && (
                 <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-                  <p style={{ fontSize: 13, color: "rgba(220,245,230,0.5)", marginBottom: 4 }}>
+                  <p style={{ fontSize: 13, color: "rgba(222,234,246,0.5)", marginBottom: 4 }}>
                     {pickedType === "subdivision" ? "Anong status ng Subdivision?" : "Anong klase ng lupa?"}
                   </p>
                   {selectedTypeObj.sub.map(sub => (
                     <button key={sub} onClick={() => { setPickedSub(sub); setModalStep(3); }}
                       style={{
                         padding: "14px 18px", borderRadius: 14, border: "1px solid rgba(255,255,255,0.1)",
-                        background: "rgba(255,255,255,0.03)", color: "#e8f5ee",
+                        background: "rgba(255,255,255,0.03)", color: "#eaf1f8",
                         fontFamily: "inherit", fontSize: 14, fontWeight: 700, cursor: "pointer",
                         transition: "all 0.15s", textAlign: "left",
                       }}
@@ -2499,7 +2536,7 @@ function SchedulePage({ schedules, setSchedules, caseStore, setCaseStore, setAct
                       ["📍 Location", s.location || "—"],
                     ].map(([lbl, val]) => (
                       <div key={lbl} style={{ display: "flex", gap: 10, fontSize: 12 }}>
-                        <span style={{ color: "rgba(220,245,230,0.4)", minWidth: 130 }}>{lbl}</span>
+                        <span style={{ color: "rgba(222,234,246,0.4)", minWidth: 130 }}>{lbl}</span>
                         <span style={{ fontWeight: 600 }}>{val}</span>
                       </div>
                     ))}
@@ -2535,7 +2572,7 @@ function SchedulePage({ schedules, setSchedules, caseStore, setCaseStore, setAct
 
         <div style={{ display: "grid", gridTemplateColumns: "repeat(7, 1fr)", gap: 4, marginBottom: 4 }}>
           {["Sun","Mon","Tue","Wed","Thu","Fri","Sat"].map(d => (
-            <div key={d} style={{ textAlign: "center", fontSize: 10, fontWeight: 700, color: "rgba(220,245,230,0.4)", letterSpacing: "0.1em", padding: "4px 0" }}>{d}</div>
+            <div key={d} style={{ textAlign: "center", fontSize: 10, fontWeight: 700, color: "rgba(222,234,246,0.4)", letterSpacing: "0.1em", padding: "4px 0" }}>{d}</div>
           ))}
         </div>
 
@@ -2551,7 +2588,7 @@ function SchedulePage({ schedules, setSchedules, caseStore, setCaseStore, setAct
                 style={{ borderRadius: 10, border: isToday ? "1.5px solid #34d399" : "1px solid rgba(255,255,255,0.07)", background: isToday ? "rgba(52,211,153,0.08)" : "rgba(0,0,0,0.1)", padding: "6px", minHeight: 52, cursor: "pointer", transition: "background 0.15s" }}
                 onMouseOver={(e) => e.currentTarget.style.background = isToday ? "rgba(52,211,153,0.14)" : "rgba(255,255,255,0.05)"}
                 onMouseOut={(e) => e.currentTarget.style.background = isToday ? "rgba(52,211,153,0.08)" : "rgba(0,0,0,0.1)"}>
-                <p style={{ fontSize: 11, fontWeight: isToday ? 800 : 500, color: isToday ? "#34d399" : "rgba(220,245,230,0.6)", marginBottom: 3 }}>{day}</p>
+                <p style={{ fontSize: 11, fontWeight: isToday ? 800 : 500, color: isToday ? "#34d399" : "rgba(222,234,246,0.6)", marginBottom: 3 }}>{day}</p>
                 {dayScheds.slice(0,2).map(s => {
                   const mask = isAgent && !isOwnSched(s); // ibang client → OCCUPIED
                   return (
@@ -2561,7 +2598,7 @@ function SchedulePage({ schedules, setSchedules, caseStore, setCaseStore, setAct
                   </div>
                   );
                 })}
-                {dayScheds.length > 2 && <p style={{ fontSize: 9, color: "rgba(220,245,230,0.4)", cursor: "pointer" }} onClick={() => { const s = dayScheds[2]; if (!(isAgent && !isOwnSched(s))) setSelectedSchedule(s); }}>+{dayScheds.length-2} more</p>}
+                {dayScheds.length > 2 && <p style={{ fontSize: 9, color: "rgba(222,234,246,0.4)", cursor: "pointer" }} onClick={() => { const s = dayScheds[2]; if (!(isAgent && !isOwnSched(s))) setSelectedSchedule(s); }}>+{dayScheds.length-2} more</p>}
               </div>
             );
           })}
@@ -2630,7 +2667,7 @@ function SchedulePage({ schedules, setSchedules, caseStore, setCaseStore, setAct
                         style={{ accentColor: "#60a5fa", width: 14, height: 14 }} />
                       <div style={{ flex: 1 }}>
                         <p style={{ fontSize: 12, fontWeight: 700 }}>{emp.name || emp.displayName}</p>
-                        <p style={{ fontSize: 10, color: hasMobile ? "rgba(220,245,230,0.5)" : "#fb7185", marginTop: 1 }}>
+                        <p style={{ fontSize: 10, color: hasMobile ? "rgba(222,234,246,0.5)" : "#fb7185", marginTop: 1 }}>
                           {hasMobile ? `📱 ${emp.mobile || emp.contact_number}` : "⚠️ Walang contact number — hindi masend ang SMS"}
                         </p>
                       </div>
@@ -2668,7 +2705,7 @@ function SchedulePage({ schedules, setSchedules, caseStore, setCaseStore, setAct
           <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
             {["All", ...types].map(t => (
               <button key={t} onClick={() => setFilter(t)}
-                style={{ fontSize: 11, padding: "5px 12px", borderRadius: 999, border: filter === t ? "none" : "1px solid rgba(255,255,255,0.12)", background: filter === t ? "#fff" : "transparent", color: filter === t ? "#0a1a13" : "rgba(220,245,230,0.6)", fontFamily: "inherit", cursor: "pointer", fontWeight: 600 }}>
+                style={{ fontSize: 11, padding: "5px 12px", borderRadius: 999, border: filter === t ? "none" : "1px solid rgba(255,255,255,0.12)", background: filter === t ? "#fff" : "transparent", color: filter === t ? "#0c1a29" : "rgba(222,234,246,0.6)", fontFamily: "inherit", cursor: "pointer", fontWeight: 600 }}>
                 {t === "All" ? "All" : typeIcon(t) + " " + t}
               </button>
             ))}
@@ -2685,7 +2722,7 @@ function SchedulePage({ schedules, setSchedules, caseStore, setCaseStore, setAct
                   <span style={{ fontSize: 18 }}>{typeIcon(s.type)}</span>
                   <div style={{ flex: 1 }}>
                     <p style={{ fontWeight: 700, fontSize: 13 }}>{s.title}</p>
-                    <p style={{ fontSize: 11, color: "rgba(220,245,230,0.5)", marginTop: 2 }}>
+                    <p style={{ fontSize: 11, color: "rgba(222,234,246,0.5)", marginTop: 2 }}>
                       📅 {fmtDate(s.date)}{s.time && " · ⏰ " + s.time}{s.client && " · 👤 " + s.client}
                     </p>
                   </div>
@@ -2698,7 +2735,7 @@ function SchedulePage({ schedules, setSchedules, caseStore, setCaseStore, setAct
 
         {past.length > 0 && (
           <div>
-            <p style={{ fontSize: 10, fontWeight: 700, letterSpacing: "0.2em", textTransform: "uppercase", color: "rgba(220,245,230,0.35)", marginBottom: 10 }}>Past / Done</p>
+            <p style={{ fontSize: 10, fontWeight: 700, letterSpacing: "0.2em", textTransform: "uppercase", color: "rgba(222,234,246,0.35)", marginBottom: 10 }}>Past / Done</p>
             <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
               {past.map(s => (
                 <div key={s.id} onClick={() => setSelectedSchedule(s)}
@@ -2706,7 +2743,7 @@ function SchedulePage({ schedules, setSchedules, caseStore, setCaseStore, setAct
                   <span style={{ fontSize: 16 }}>{typeIcon(s.type)}</span>
                   <div style={{ flex: 1 }}>
                     <p style={{ fontWeight: 600, fontSize: 12, textDecoration: "line-through" }}>{s.title}</p>
-                    <p style={{ fontSize: 10, color: "rgba(220,245,230,0.4)", marginTop: 1 }}>{fmtDate(s.date)}{s.client && " · " + s.client}</p>
+                    <p style={{ fontSize: 10, color: "rgba(222,234,246,0.4)", marginTop: 1 }}>{fmtDate(s.date)}{s.client && " · " + s.client}</p>
                   </div>
                 </div>
               ))}
@@ -2715,7 +2752,7 @@ function SchedulePage({ schedules, setSchedules, caseStore, setCaseStore, setAct
         )}
 
         {upcoming.length === 0 && past.length === 0 && (
-          <p style={{ textAlign: "center", padding: "32px 0", color: "rgba(220,245,230,0.25)", fontSize: 13 }}>No schedules yet. Click "+ Add Schedule" to start.</p>
+          <p style={{ textAlign: "center", padding: "32px 0", color: "rgba(222,234,246,0.25)", fontSize: 13 }}>No schedules yet. Click "+ Add Schedule" to start.</p>
         )}
       </Card>
       </div>
@@ -2732,66 +2769,66 @@ function SchedulePage({ schedules, setSchedules, caseStore, setCaseStore, setAct
                 </p>
                 <h4 style={{ fontSize: 16, fontWeight: 800, lineHeight: 1.3 }}>{selectedSchedule.title}</h4>
               </div>
-              <button onClick={() => setSelectedSchedule(null)} style={{ background: "none", border: "none", cursor: "pointer", color: "rgba(220,245,230,0.4)", fontSize: 18, padding: "0 0 0 8px" }}>✕</button>
+              <button onClick={() => setSelectedSchedule(null)} style={{ background: "none", border: "none", cursor: "pointer", color: "rgba(222,234,246,0.4)", fontSize: 18, padding: "0 0 0 8px" }}>✕</button>
             </div>
 
             {/* Details */}
             <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
               <div style={{ background: "rgba(0,0,0,0.15)", borderRadius: 12, padding: "10px 14px" }}>
-                <p style={{ fontSize: 9, fontWeight: 700, letterSpacing: "0.2em", textTransform: "uppercase", color: "rgba(220,245,230,0.4)", marginBottom: 4 }}>Date & Time</p>
+                <p style={{ fontSize: 9, fontWeight: 700, letterSpacing: "0.2em", textTransform: "uppercase", color: "rgba(222,234,246,0.4)", marginBottom: 4 }}>Date & Time</p>
                 <p style={{ fontSize: 13, fontWeight: 600 }}>📅 {fmtDate(selectedSchedule.date)}</p>
-                {selectedSchedule.time && <p style={{ fontSize: 12, color: "rgba(220,245,230,0.6)", marginTop: 2 }}>⏰ {selectedSchedule.time}</p>}
+                {selectedSchedule.time && <p style={{ fontSize: 12, color: "rgba(222,234,246,0.6)", marginTop: 2 }}>⏰ {selectedSchedule.time}</p>}
               </div>
 
               {selectedSchedule.client && (
                 <div style={{ background: "rgba(0,0,0,0.15)", borderRadius: 12, padding: "10px 14px" }}>
-                  <p style={{ fontSize: 9, fontWeight: 700, letterSpacing: "0.2em", textTransform: "uppercase", color: "rgba(220,245,230,0.4)", marginBottom: 4 }}>Client</p>
+                  <p style={{ fontSize: 9, fontWeight: 700, letterSpacing: "0.2em", textTransform: "uppercase", color: "rgba(222,234,246,0.4)", marginBottom: 4 }}>Client</p>
                   <p style={{ fontSize: 13, fontWeight: 600 }}>👤 {selectedSchedule.client}</p>
                 </div>
               )}
 
               {selectedSchedule.surveyType && (
                 <div style={{ background: "rgba(0,0,0,0.15)", borderRadius: 12, padding: "10px 14px" }}>
-                  <p style={{ fontSize: 9, fontWeight: 700, letterSpacing: "0.2em", textTransform: "uppercase", color: "rgba(220,245,230,0.4)", marginBottom: 4 }}>Kind of Survey</p>
+                  <p style={{ fontSize: 9, fontWeight: 700, letterSpacing: "0.2em", textTransform: "uppercase", color: "rgba(222,234,246,0.4)", marginBottom: 4 }}>Kind of Survey</p>
                   <p style={{ fontSize: 13, fontWeight: 600 }}>📐 {selectedSchedule.surveyType}</p>
                 </div>
               )}
 
               {selectedSchedule.lotNo && (
                 <div style={{ background: "rgba(0,0,0,0.15)", borderRadius: 12, padding: "10px 14px" }}>
-                  <p style={{ fontSize: 9, fontWeight: 700, letterSpacing: "0.2em", textTransform: "uppercase", color: "rgba(220,245,230,0.4)", marginBottom: 4 }}>Lot No.</p>
+                  <p style={{ fontSize: 9, fontWeight: 700, letterSpacing: "0.2em", textTransform: "uppercase", color: "rgba(222,234,246,0.4)", marginBottom: 4 }}>Lot No.</p>
                   <p style={{ fontSize: 13, fontWeight: 600 }}>🏷️ {selectedSchedule.lotNo}</p>
                 </div>
               )}
 
               {selectedSchedule.contact && (
                 <div style={{ background: "rgba(0,0,0,0.15)", borderRadius: 12, padding: "10px 14px" }}>
-                  <p style={{ fontSize: 9, fontWeight: 700, letterSpacing: "0.2em", textTransform: "uppercase", color: "rgba(220,245,230,0.4)", marginBottom: 4 }}>Contact No.</p>
+                  <p style={{ fontSize: 9, fontWeight: 700, letterSpacing: "0.2em", textTransform: "uppercase", color: "rgba(222,234,246,0.4)", marginBottom: 4 }}>Contact No.</p>
                   <p style={{ fontSize: 13, fontWeight: 600 }}>📱 {selectedSchedule.contact}</p>
                 </div>
               )}
 
               {selectedSchedule.location && (
                 <div style={{ background: "rgba(0,0,0,0.15)", borderRadius: 12, padding: "10px 14px" }}>
-                  <p style={{ fontSize: 9, fontWeight: 700, letterSpacing: "0.2em", textTransform: "uppercase", color: "rgba(220,245,230,0.4)", marginBottom: 4 }}>Location</p>
+                  <p style={{ fontSize: 9, fontWeight: 700, letterSpacing: "0.2em", textTransform: "uppercase", color: "rgba(222,234,246,0.4)", marginBottom: 4 }}>Location</p>
                   <p style={{ fontSize: 13, fontWeight: 600 }}>📍 {selectedSchedule.location}</p>
                 </div>
               )}
 
               {selectedSchedule.remarks && (
                 <div style={{ background: "rgba(0,0,0,0.15)", borderRadius: 12, padding: "10px 14px" }}>
-                  <p style={{ fontSize: 9, fontWeight: 700, letterSpacing: "0.2em", textTransform: "uppercase", color: "rgba(220,245,230,0.4)", marginBottom: 4 }}>Remarks</p>
-                  <p style={{ fontSize: 12, color: "rgba(220,245,230,0.7)", lineHeight: 1.6 }}>📝 {selectedSchedule.remarks}</p>
+                  <p style={{ fontSize: 9, fontWeight: 700, letterSpacing: "0.2em", textTransform: "uppercase", color: "rgba(222,234,246,0.4)", marginBottom: 4 }}>Remarks</p>
+                  <p style={{ fontSize: 12, color: "rgba(222,234,246,0.7)", lineHeight: 1.6 }}>📝 {selectedSchedule.remarks}</p>
                 </div>
               )}
 
               {/* Assigned Employees in side panel */}
               {selectedSchedule.assignedEmployees?.length > 0 && (
                 <div style={{ background: "rgba(0,0,0,0.15)", borderRadius: 12, padding: "10px 14px" }}>
-                  <p style={{ fontSize: 9, fontWeight: 700, letterSpacing: "0.2em", textTransform: "uppercase", color: "rgba(220,245,230,0.4)", marginBottom: 6 }}>Assigned Employees</p>
+                  <p style={{ fontSize: 9, fontWeight: 700, letterSpacing: "0.2em", textTransform: "uppercase", color: "rgba(222,234,246,0.4)", marginBottom: 6 }}>Assigned Employees</p>
                   {employees.filter(e => selectedSchedule.assignedEmployees.includes(e.email || e.id)).map(emp => (
                     <p key={emp.email || emp.id} style={{ fontSize: 12, fontWeight: 600, marginBottom: 2 }}>
-                      👷 {emp.name || emp.displayName} {emp.mobile ? <span style={{ fontSize: 10, color: "rgba(220,245,230,0.45)" }}>· {emp.mobile}</span> : null}
+                      👷 {emp.name || emp.displayName} {emp.mobile ? <span style={{ fontSize: 10, color: "rgba(222,234,246,0.45)" }}>· {emp.mobile}</span> : null}
                     </p>
                   ))}
                 </div>
@@ -2857,10 +2894,10 @@ function SchedulePage({ schedules, setSchedules, caseStore, setCaseStore, setAct
       {/* ── SURVEY DONE FINANCE MODAL ── */}
       {showFinanceModal && financeModalSched && (
         <div style={{ position: "fixed", inset: 0, zIndex: 400, background: "rgba(0,0,0,0.8)", display: "flex", alignItems: "center", justifyContent: "center", padding: 24 }}>
-          <div style={{ background: "#0f2318", border: "1px solid rgba(52,211,153,0.3)", borderRadius: 24, padding: 28, maxWidth: 480, width: "100%", boxShadow: "0 24px 64px rgba(0,0,0,0.6)", maxHeight: "90vh", overflowY: "auto" }}>
+          <div style={{ background: "#14273a", border: "1px solid rgba(52,211,153,0.3)", borderRadius: 24, padding: 28, maxWidth: 480, width: "100%", boxShadow: "0 24px 64px rgba(0,0,0,0.6)", maxHeight: "90vh", overflowY: "auto" }}>
             <p style={{ fontSize: 10, fontWeight: 700, letterSpacing: "0.25em", textTransform: "uppercase", color: "#34d399", marginBottom: 8 }}>✅ Survey Done!</p>
             <h3 style={{ fontSize: 18, fontWeight: 800, marginBottom: 4 }}>I-record ang Gastos at Kita</h3>
-            <p style={{ fontSize: 12, color: "rgba(220,245,230,0.5)", marginBottom: 20, lineHeight: 1.6 }}>
+            <p style={{ fontSize: 12, color: "rgba(222,234,246,0.5)", marginBottom: 20, lineHeight: 1.6 }}>
               {financeModalSched.surveyType || "Survey"} — Lot {financeModalSched.lotNo || "—"} — {financeModalSched.client || "—"}
             </p>
 
@@ -2885,7 +2922,7 @@ function SchedulePage({ schedules, setSchedules, caseStore, setCaseStore, setAct
                     <button key={label} onClick={() => setFinanceForm(p => ({ ...p, hasAgent: val }))}
                       style={{ fontSize: 12, padding: "6px 14px", borderRadius: 20, border: "none", cursor: "pointer", fontFamily: "inherit", fontWeight: 700,
                         background: financeForm.hasAgent === val ? "#fbbf24" : "rgba(255,255,255,0.07)",
-                        color: financeForm.hasAgent === val ? "#0a1a13" : "rgba(220,245,230,0.5)" }}>
+                        color: financeForm.hasAgent === val ? "#0c1a29" : "rgba(222,234,246,0.5)" }}>
                       {label}
                     </button>
                   ))}
@@ -2895,10 +2932,10 @@ function SchedulePage({ schedules, setSchedules, caseStore, setCaseStore, setAct
                 <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
                   <input value={financeForm.agentName} onChange={e => setFinanceForm(p => ({ ...p, agentName: e.target.value }))}
                     placeholder="Pangalan ng agent..."
-                    style={{ background: "rgba(0,0,0,0.2)", border: "1px solid rgba(251,191,36,0.3)", borderRadius: 10, padding: "9px 12px", fontSize: 13, color: "#e8f5ee", fontFamily: "inherit", outline: "none" }} />
+                    style={{ background: "rgba(0,0,0,0.2)", border: "1px solid rgba(251,191,36,0.3)", borderRadius: 10, padding: "9px 12px", fontSize: 13, color: "#eaf1f8", fontFamily: "inherit", outline: "none" }} />
                   {financeForm.amountCharged && (
                     <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13 }}>
-                      <span style={{ color: "rgba(220,245,230,0.5)" }}>Agent Fee (20%):</span>
+                      <span style={{ color: "rgba(222,234,246,0.5)" }}>Agent Fee (20%):</span>
                       <span style={{ color: "#fbbf24", fontWeight: 800 }}>
                         ₱{(Math.round(Number(financeForm.amountCharged || 0) * 0.20 * 100) / 100).toLocaleString("en-PH", { minimumFractionDigits: 2 })}
                       </span>
@@ -2921,17 +2958,17 @@ function SchedulePage({ schedules, setSchedules, caseStore, setCaseStore, setAct
                 {financeForm.expenses.map((exp, i) => (
                   <div key={i} style={{ display: "grid", gridTemplateColumns: "1.2fr 1.5fr 1fr auto", gap: 8, alignItems: "center" }}>
                     <select value={exp.category} onChange={e => setFinanceForm(p => ({ ...p, expenses: p.expenses.map((ex, j) => j === i ? { ...ex, category: e.target.value } : ex) }))}
-                      style={{ background: "#0f2318", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 8, padding: "7px 8px", fontSize: 12, color: "#e8f5ee", fontFamily: "inherit", outline: "none" }}>
-                      {["Fuel", "Merienda / Meals", "Transportation", "Materials", "Others"].map(c => <option key={c} style={{ background: "#0f2318" }}>{c}</option>)}
+                      style={{ background: "#14273a", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 8, padding: "7px 8px", fontSize: 12, color: "#eaf1f8", fontFamily: "inherit", outline: "none" }}>
+                      {["Fuel", "Merienda / Meals", "Transportation", "Materials", "Others"].map(c => <option key={c} style={{ background: "#14273a" }}>{c}</option>)}
                     </select>
                     <input value={exp.description} onChange={e => setFinanceForm(p => ({ ...p, expenses: p.expenses.map((ex, j) => j === i ? { ...ex, description: e.target.value } : ex) }))}
                       placeholder="Description (optional)"
-                      style={{ background: "rgba(0,0,0,0.2)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 8, padding: "7px 10px", fontSize: 12, color: "#e8f5ee", fontFamily: "inherit", outline: "none" }} />
+                      style={{ background: "rgba(0,0,0,0.2)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 8, padding: "7px 10px", fontSize: 12, color: "#eaf1f8", fontFamily: "inherit", outline: "none" }} />
                     <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
                       <span style={{ fontSize: 12, color: "#fb7185" }}>₱</span>
                       <input type="number" value={exp.amount} onChange={e => setFinanceForm(p => ({ ...p, expenses: p.expenses.map((ex, j) => j === i ? { ...ex, amount: e.target.value } : ex) }))}
                         placeholder="0"
-                        style={{ background: "rgba(0,0,0,0.2)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 8, padding: "7px 10px", fontSize: 12, color: "#e8f5ee", fontFamily: "inherit", outline: "none", width: "100%" }} />
+                        style={{ background: "rgba(0,0,0,0.2)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 8, padding: "7px 10px", fontSize: 12, color: "#eaf1f8", fontFamily: "inherit", outline: "none", width: "100%" }} />
                     </div>
                     {financeForm.expenses.length > 1 && (
                       <button onClick={() => setFinanceForm(p => ({ ...p, expenses: p.expenses.filter((_, j) => j !== i) }))}
@@ -2957,7 +2994,7 @@ function SchedulePage({ schedules, setSchedules, caseStore, setCaseStore, setAct
                     ...(otherExp > 0 ? [{ label: "Expenses", val: -otherExp, color: "#fb7185" }] : []),
                   ].map(r => (
                     <div key={r.label} style={{ display: "flex", justifyContent: "space-between", fontSize: 12, marginBottom: 6 }}>
-                      <span style={{ color: "rgba(220,245,230,0.5)" }}>{r.label}:</span>
+                      <span style={{ color: "rgba(222,234,246,0.5)" }}>{r.label}:</span>
                       <span style={{ color: r.color, fontWeight: 700 }}>{r.val < 0 ? "-" : ""}₱{Math.abs(r.val).toLocaleString("en-PH", { minimumFractionDigits: 2 })}</span>
                     </div>
                   ))}
@@ -2971,15 +3008,15 @@ function SchedulePage({ schedules, setSchedules, caseStore, setCaseStore, setAct
 
             <div style={{ display: "flex", gap: 10 }}>
               <button onClick={handleFinanceModalSave} disabled={financeSaving}
-                style={{ flex: 1, padding: "13px 0", borderRadius: 14, border: "none", background: financeSaving ? "rgba(255,255,255,0.5)" : "#34d399", color: "#0a1a13", fontSize: 14, fontWeight: 800, cursor: financeSaving ? "not-allowed" : "pointer", fontFamily: "inherit" }}>
+                style={{ flex: 1, padding: "13px 0", borderRadius: 14, border: "none", background: financeSaving ? "rgba(255,255,255,0.5)" : "#34d399", color: "#0c1a29", fontSize: 14, fontWeight: 800, cursor: financeSaving ? "not-allowed" : "pointer", fontFamily: "inherit" }}>
                 {financeSaving ? "Saving..." : "✓ I-save at Mark as Done"}
               </button>
               <button onClick={async () => { setShowFinanceModal(false); await doToggleDone(financeModalSched.id, financeModalSched, true); }}
-                style={{ padding: "13px 16px", borderRadius: 14, border: "1px solid rgba(255,255,255,0.15)", background: "transparent", color: "rgba(220,245,230,0.5)", fontSize: 12, fontWeight: 600, cursor: "pointer", fontFamily: "inherit" }}>
+                style={{ padding: "13px 16px", borderRadius: 14, border: "1px solid rgba(255,255,255,0.15)", background: "transparent", color: "rgba(222,234,246,0.5)", fontSize: 12, fontWeight: 600, cursor: "pointer", fontFamily: "inherit" }}>
                 Skip
               </button>
             </div>
-            <p style={{ fontSize: 10, color: "rgba(220,245,230,0.3)", textAlign: "center", marginTop: 8 }}>I-click ang "Skip" kung ayaw mag-record ng financial data ngayon.</p>
+            <p style={{ fontSize: 10, color: "rgba(222,234,246,0.3)", textAlign: "center", marginTop: 8 }}>I-click ang "Skip" kung ayaw mag-record ng financial data ngayon.</p>
           </div>
         </div>
       )}
@@ -2992,7 +3029,7 @@ function ChecklistPage({ client: clientProp, caseStore, setCaseStore, isAdmin })
   const [newItem, setNewItem] = useState("");
 
   if (!data.checklist) {
-    return <Card><div style={{ textAlign: "center", padding: "48px 0", color: "rgba(220,245,230,0.3)" }}>
+    return <Card><div style={{ textAlign: "center", padding: "48px 0", color: "rgba(222,234,246,0.3)" }}>
       <div style={{ fontSize: 36, marginBottom: 12 }}>✅</div>
       <p style={{ fontSize: 15, fontWeight: 600, marginBottom: 6 }}>No client selected</p>
       <p style={{ fontSize: 13 }}>Create a client first, then select from Quick Select to manage their checklist.</p>
@@ -3045,14 +3082,14 @@ function ChecklistPage({ client: clientProp, caseStore, setCaseStore, isAdmin })
             </button>
             <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
               <Badge label={item.status} variant={statusBadge(item.status)} />
-              {isAdmin && <button onClick={() => removeItem(i)} style={{ background: "none", border: "none", cursor: "pointer", color: "rgba(220,245,230,0.2)", fontSize: 13, padding: "0 2px" }}
+              {isAdmin && <button onClick={() => removeItem(i)} style={{ background: "none", border: "none", cursor: "pointer", color: "rgba(222,234,246,0.2)", fontSize: 13, padding: "0 2px" }}
                 onMouseOver={(e) => e.currentTarget.style.color = "#fb7185"}
-                onMouseOut={(e) => e.currentTarget.style.color = "rgba(220,245,230,0.2)"}>✕</button>}
+                onMouseOut={(e) => e.currentTarget.style.color = "rgba(222,234,246,0.2)"}>✕</button>}
             </div>
           </div>
         ))}
       </div>
-      <p style={{ marginTop: 14, fontSize: 12, color: "rgba(220,245,230,0.35)" }}>{done} of {data.checklist.length} completed</p>
+      <p style={{ marginTop: 14, fontSize: 12, color: "rgba(222,234,246,0.35)" }}>{done} of {data.checklist.length} completed</p>
     </Card>
   );
 }
@@ -3119,15 +3156,15 @@ function MessagingPage({ globalEmployees = [] }) {
     setClientSearch("");
   };
 
-  const inputSt = { background: "rgba(0,0,0,0.15)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 12, padding: "10px 14px", fontSize: 13, color: "#e8f5ee", fontFamily: "inherit", outline: "none", width: "100%", boxSizing: "border-box" };
+  const inputSt = { background: "rgba(0,0,0,0.15)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 12, padding: "10px 14px", fontSize: 13, color: "#eaf1f8", fontFamily: "inherit", outline: "none", width: "100%", boxSizing: "border-box" };
 
   return (
-    <div style={{ display: "grid", gridTemplateColumns: "1fr 1.1fr", gap: 22 }}>
+    <div className="stack-sm" style={{ display: "grid", gridTemplateColumns: "1fr 1.1fr", gap: 22 }}>
       {/* ── LEFT: Message Log ── */}
       <Card>
         <SectionHeader eyebrow="Message Log" title="📨 Sent Messages" />
         {messages.length === 0 ? (
-          <p style={{ textAlign: "center", padding: "28px 0", color: "rgba(220,245,230,0.3)", fontSize: 13 }}>Wala pang sent messages.</p>
+          <p style={{ textAlign: "center", padding: "28px 0", color: "rgba(222,234,246,0.3)", fontSize: 13 }}>Wala pang sent messages.</p>
         ) : (
           <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
             {messages.map((m) => (
@@ -3136,8 +3173,8 @@ function MessagingPage({ globalEmployees = [] }) {
                   <p style={{ fontWeight: 700, fontSize: 13 }}>{m.subject}</p>
                   <Badge label={m.status} variant={statusBadge(m.status)} />
                 </div>
-                <p style={{ fontSize: 11, color: "rgba(220,245,230,0.45)", marginBottom: m.body ? 6 : 0 }}>📲 {m.to} · {m.channel} · {m.date}</p>
-                {m.body && <p style={{ fontSize: 12, color: "rgba(220,245,230,0.55)", lineHeight: 1.6 }}>{m.body}</p>}
+                <p style={{ fontSize: 11, color: "rgba(222,234,246,0.45)", marginBottom: m.body ? 6 : 0 }}>📲 {m.to} · {m.channel} · {m.date}</p>
+                {m.body && <p style={{ fontSize: 12, color: "rgba(222,234,246,0.55)", lineHeight: 1.6 }}>{m.body}</p>}
               </div>
             ))}
           </div>
@@ -3149,7 +3186,7 @@ function MessagingPage({ globalEmployees = [] }) {
         <div>
           <p className="eyebrow" style={{ color: "#60a5fa" }}>SMS Messaging</p>
           <h3 className="section-title" style={{ marginBottom: 4 }}>📲 Send SMS</h3>
-          <p style={{ fontSize: 12, color: "rgba(220,245,230,0.45)" }}>Pumili ng recipients tapos i-type ang mensahe.</p>
+          <p style={{ fontSize: 12, color: "rgba(222,234,246,0.45)" }}>Pumili ng recipients tapos i-type ang mensahe.</p>
         </div>
 
         {/* Recipient Type Toggle */}
@@ -3158,7 +3195,7 @@ function MessagingPage({ globalEmployees = [] }) {
             <button key={t.id} onClick={() => { setRecipientType(t.id); setForm(p => ({ ...p, recipients: [] })); }}
               style={{ flex: 1, padding: "8px 0", borderRadius: 10, border: "none", cursor: "pointer", fontFamily: "inherit", fontSize: 12, fontWeight: 700,
                 background: recipientType === t.id ? "#fff" : "transparent",
-                color: recipientType === t.id ? "#0a1a13" : "rgba(220,245,230,0.5)",
+                color: recipientType === t.id ? "#0c1a29" : "rgba(222,234,246,0.5)",
                 transition: "all 0.15s" }}>
               {t.label}
             </button>
@@ -3168,7 +3205,7 @@ function MessagingPage({ globalEmployees = [] }) {
         {/* Recipients Picker */}
         <div style={{ border: "1px solid rgba(255,255,255,0.09)", borderRadius: 14, padding: 14, background: "rgba(0,0,0,0.1)" }}>
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 10 }}>
-            <p style={{ fontSize: 11, fontWeight: 700, letterSpacing: "0.15em", textTransform: "uppercase", color: "rgba(220,245,230,0.4)" }}>
+            <p style={{ fontSize: 11, fontWeight: 700, letterSpacing: "0.15em", textTransform: "uppercase", color: "rgba(222,234,246,0.4)" }}>
               {recipientType === "employee" ? "Piliin ang employees" : "Piliin ang clients"}
             </p>
             {recipientType === "employee" && approvedEmps.length > 0 && (
@@ -3180,7 +3217,7 @@ function MessagingPage({ globalEmployees = [] }) {
 
           {recipientType === "employee" ? (
             approvedEmps.length === 0 ? (
-              <p style={{ fontSize: 12, color: "rgba(220,245,230,0.3)", textAlign: "center", padding: "10px 0" }}>Walang approved employees.</p>
+              <p style={{ fontSize: 12, color: "rgba(222,234,246,0.3)", textAlign: "center", padding: "10px 0" }}>Walang approved employees.</p>
             ) : (
               <div style={{ display: "flex", flexDirection: "column", gap: 6, maxHeight: 180, overflowY: "auto" }}>
                 {approvedEmps.map(emp => {
@@ -3195,7 +3232,7 @@ function MessagingPage({ globalEmployees = [] }) {
                         style={{ accentColor: "#60a5fa", width: 14, height: 14, flexShrink: 0 }} />
                       <div style={{ flex: 1 }}>
                         <p style={{ fontSize: 13, fontWeight: 700 }}>{emp.name || emp.displayName}</p>
-                        <p style={{ fontSize: 10, color: hasMobile ? "rgba(220,245,230,0.45)" : "#fb7185", marginTop: 1 }}>
+                        <p style={{ fontSize: 10, color: hasMobile ? "rgba(222,234,246,0.45)" : "#fb7185", marginTop: 1 }}>
                           {hasMobile ? `📱 ${emp.mobile || emp.contact_number}` : "⚠️ Walang contact number"}
                         </p>
                       </div>
@@ -3208,7 +3245,7 @@ function MessagingPage({ globalEmployees = [] }) {
           ) : (
             /* Client recipient — manual input for now */
             <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-              <p style={{ fontSize: 11, color: "rgba(220,245,230,0.4)" }}>I-type ang contact number ng client:</p>
+              <p style={{ fontSize: 11, color: "rgba(222,234,246,0.4)" }}>I-type ang contact number ng client:</p>
               <input value={clientSearch} onChange={e => { setClientSearch(e.target.value); setForm(p => ({ ...p, recipients: e.target.value ? [e.target.value] : [] })); }}
                 placeholder="09xxxxxxxxx" style={inputSt} />
             </div>
@@ -3304,7 +3341,7 @@ function NewCasePage({ caseStore, setCaseStore, setActiveMenu, setSelectedClient
   return (
     <>
     <div style={{ display: "flex", flexDirection: "column", gap: 22 }}>
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 0.85fr", gap: 22 }}>
+      <div className="stack-sm" style={{ display: "grid", gridTemplateColumns: "1fr 0.85fr", gap: 22 }}>
         <Card>
           <SectionHeader
             eyebrow="Create New Case"
@@ -3378,7 +3415,7 @@ function NewCasePage({ caseStore, setCaseStore, setActiveMenu, setSelectedClient
             <div key={name} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", borderRadius: 14, border: "1px solid rgba(255,255,255,0.08)", background: "rgba(0,0,0,0.1)", padding: "12px 16px", gap: 12 }}>
               <div style={{ flex: 1 }}>
                 <p style={{ fontWeight: 700, fontSize: 14 }}>{caseClientName(name)}{lot ? <span style={{ color: "#34d399", fontWeight: 600 }}> · 🏷️ Lot {lot}</span> : null}</p>
-                <p style={{ fontSize: 11, color: "rgba(220,245,230,0.45)", marginTop: 3 }}>
+                <p style={{ fontSize: 11, color: "rgba(222,234,246,0.45)", marginTop: 3 }}>
                   {data.caseType}{data.propertyLocation && " · 📍 " + data.propertyLocation}{data.contact && " · 📱 " + data.contact}
                 </p>
               </div>
@@ -3402,7 +3439,7 @@ function NewCasePage({ caseStore, setCaseStore, setActiveMenu, setSelectedClient
               if (lots.length === 1) return renderRow(lots[0]);
               return (
                 <div key={nm} style={{ border: "1px solid rgba(52,211,153,0.2)", borderRadius: 14, background: "rgba(52,211,153,0.04)", padding: 10 }}>
-                  <p style={{ fontSize: 12, fontWeight: 800, color: "#34d399", padding: "2px 6px 8px" }}>📁 {nm} <span style={{ color: "rgba(220,245,230,0.4)", fontWeight: 600 }}>({lots.length} lots)</span></p>
+                  <p style={{ fontSize: 12, fontWeight: 800, color: "#34d399", padding: "2px 6px 8px" }}>📁 {nm} <span style={{ color: "rgba(222,234,246,0.4)", fontWeight: 600 }}>({lots.length} lots)</span></p>
                   <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>{lots.map(renderRow)}</div>
                 </div>
               );
@@ -3426,16 +3463,16 @@ function NewCasePage({ caseStore, setCaseStore, setActiveMenu, setSelectedClient
                     <button key={f.id} onClick={() => setClientFilter(f.id)}
                       style={{ fontSize: 11, padding: "6px 12px", borderRadius: 999, border: "none", cursor: "pointer", fontFamily: "inherit", fontWeight: 700, transition: "all 0.15s",
                         background: clientFilter === f.id ? "#fff" : "rgba(255,255,255,0.07)",
-                        color: clientFilter === f.id ? "#0a1a13" : "rgba(220,245,230,0.6)" }}>
+                        color: clientFilter === f.id ? "#0c1a29" : "rgba(222,234,246,0.6)" }}>
                       {f.label} <span style={{ opacity: 0.6 }}>({f.count})</span>
                     </button>
                   ))}
                 </div>
               </div>
               {allEntries.length === 0 ? (
-                <p style={{ textAlign: "center", padding: "24px 0", color: "rgba(220,245,230,0.3)", fontSize: 13 }}>No clients yet.</p>
+                <p style={{ textAlign: "center", padding: "24px 0", color: "rgba(222,234,246,0.3)", fontSize: 13 }}>No clients yet.</p>
               ) : visibleEntries.length === 0 ? (
-                <p style={{ textAlign: "center", padding: "24px 0", color: "rgba(220,245,230,0.3)", fontSize: 13 }}>
+                <p style={{ textAlign: "center", padding: "24px 0", color: "rgba(222,234,246,0.3)", fontSize: 13 }}>
                   Wala pang {clientFilter === "approval" ? "approval" : "field survey"} clients.
                 </p>
               ) : (
@@ -3450,11 +3487,11 @@ function NewCasePage({ caseStore, setCaseStore, setActiveMenu, setSelectedClient
     {/* ── ADMIN DELETE MODAL ── */}
     {deleteConfirm && (
       <div style={{ position: "fixed", inset: 0, zIndex: 300, background: "rgba(0,0,0,0.75)", display: "flex", alignItems: "center", justifyContent: "center", padding: 24 }}>
-        <div style={{ background: "#0f2318", border: "1px solid rgba(251,113,133,0.3)", borderRadius: 24, padding: 28, maxWidth: 400, width: "100%", boxShadow: "0 24px 64px rgba(0,0,0,0.6)" }}>
+        <div style={{ background: "#14273a", border: "1px solid rgba(251,113,133,0.3)", borderRadius: 24, padding: 28, maxWidth: 400, width: "100%", boxShadow: "0 24px 64px rgba(0,0,0,0.6)" }}>
           <p style={{ fontSize: 10, fontWeight: 700, letterSpacing: "0.25em", textTransform: "uppercase", color: "#fb7185", marginBottom: 8 }}>⚠️ Delete Client</p>
           <h3 style={{ fontSize: 18, fontWeight: 800, marginBottom: 10 }}>Sigurado ka ba?</h3>
-          <p style={{ fontSize: 13, color: "rgba(220,245,230,0.55)", lineHeight: 1.6, marginBottom: 20 }}>
-            Ide-delete ang lahat ng data ni <strong style={{ color: "#e8f5ee" }}>{deleteConfirm}</strong>. <strong style={{ color: "#fb7185" }}>Hindi na mababalik.</strong>
+          <p style={{ fontSize: 13, color: "rgba(222,234,246,0.55)", lineHeight: 1.6, marginBottom: 20 }}>
+            Ide-delete ang lahat ng data ni <strong style={{ color: "#eaf1f8" }}>{deleteConfirm}</strong>. <strong style={{ color: "#fb7185" }}>Hindi na mababalik.</strong>
           </p>
           <div style={{ display: "flex", gap: 10 }}>
             <button onClick={() => setDeleteConfirm(null)} className="btn-outline" style={{ flex: 1, padding: "12px 0" }}>Cancel</button>
@@ -3477,11 +3514,11 @@ function NewCasePage({ caseStore, setCaseStore, setActiveMenu, setSelectedClient
     {/* ── EMPLOYEE DELETE REQUEST MODAL ── */}
     {pendingDelete && (
       <div style={{ position: "fixed", inset: 0, zIndex: 300, background: "rgba(0,0,0,0.75)", display: "flex", alignItems: "center", justifyContent: "center", padding: 24 }}>
-        <div style={{ background: "#0f2318", border: "1px solid rgba(251,191,36,0.3)", borderRadius: 24, padding: 28, maxWidth: 400, width: "100%", boxShadow: "0 24px 64px rgba(0,0,0,0.6)" }}>
+        <div style={{ background: "#14273a", border: "1px solid rgba(251,191,36,0.3)", borderRadius: 24, padding: 28, maxWidth: 400, width: "100%", boxShadow: "0 24px 64px rgba(0,0,0,0.6)" }}>
           <p style={{ fontSize: 10, fontWeight: 700, letterSpacing: "0.25em", textTransform: "uppercase", color: "#fbbf24", marginBottom: 8 }}>⚠️ Delete Request</p>
           <h3 style={{ fontSize: 18, fontWeight: 800, marginBottom: 10 }}>Mag-request ng deletion?</h3>
-          <p style={{ fontSize: 13, color: "rgba(220,245,230,0.55)", lineHeight: 1.6, marginBottom: 20 }}>
-            Magpapadala ng notification kay <strong style={{ color: "#e8f5ee" }}>Engr. Bernas</strong> para i-approve ang deletion ni <strong style={{ color: "#fbbf24" }}>{pendingDelete}</strong>.
+          <p style={{ fontSize: 13, color: "rgba(222,234,246,0.55)", lineHeight: 1.6, marginBottom: 20 }}>
+            Magpapadala ng notification kay <strong style={{ color: "#eaf1f8" }}>Engr. Bernas</strong> para i-approve ang deletion ni <strong style={{ color: "#fbbf24" }}>{pendingDelete}</strong>.
           </p>
           <div style={{ display: "flex", gap: 10 }}>
             <button onClick={() => setPendingDelete(null)} className="btn-outline" style={{ flex: 1, padding: "12px 0" }}>Cancel</button>
@@ -3489,7 +3526,7 @@ function NewCasePage({ caseStore, setCaseStore, setActiveMenu, setSelectedClient
               sendTelegram(`⚠️ <b>Delete Request — Needs Approval</b>\nEmployee: ${currentUser?.displayName || "Employee"}\nWants to delete: <b>${pendingDelete}</b>\n\nLogin to portal to confirm.`);
               setPendingDelete(null);
               alert("✅ Na-send na ang request kay Engr. Bernas.");
-            }} style={{ flex: 1, padding: "12px 0", borderRadius: 14, border: "none", background: "#fbbf24", color: "#0a1a13", fontSize: 13, fontWeight: 800, cursor: "pointer", fontFamily: "inherit" }}>
+            }} style={{ flex: 1, padding: "12px 0", borderRadius: 14, border: "none", background: "#fbbf24", color: "#0c1a29", fontSize: 13, fontWeight: 800, cursor: "pointer", fontFamily: "inherit" }}>
               📲 Send Request
             </button>
           </div>
@@ -3573,7 +3610,7 @@ function FormsPage({ caseStore }) {
     return toW(Number(n)).trim() + " PESOS ONLY";
   };
 
-  const inputSt = { background: "rgba(0,0,0,0.2)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 10, padding: "8px 12px", fontSize: 13, color: "#e8f5ee", fontFamily: "inherit", outline: "none", width: "100%", boxSizing: "border-box" };
+  const inputSt = { background: "rgba(0,0,0,0.2)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 10, padding: "8px 12px", fontSize: 13, color: "#eaf1f8", fontFamily: "inherit", outline: "none", width: "100%", boxSizing: "border-box" };
 
   const Header = () => (
     <div style={{position:"relative",paddingBottom:12,borderBottom:"3px solid #1a4a8a",marginBottom:16,minHeight:185}}>
@@ -3606,7 +3643,7 @@ function FormsPage({ caseStore }) {
             {signature && <img src={signature} alt="sig" style={{height:36,background:"#fff",borderRadius:6,padding:"2px 6px"}}/>}
             <input ref={sigInputRef} type="file" accept="image/*" onChange={handleSignatureUpload} style={{display:"none"}}/>
             <button onClick={() => sigInputRef.current?.click()}
-              style={{padding:"8px 14px",borderRadius:10,border:"1px solid rgba(255,255,255,0.15)",cursor:"pointer",fontFamily:"inherit",fontSize:12,fontWeight:700,background:"rgba(255,255,255,0.07)",color:"#e8f5ee"}}>
+              style={{padding:"8px 14px",borderRadius:10,border:"1px solid rgba(255,255,255,0.15)",cursor:"pointer",fontFamily:"inherit",fontSize:12,fontWeight:700,background:"rgba(255,255,255,0.07)",color:"#eaf1f8"}}>
               ✍️ {signature ? "Palitan ang Signature" : "Upload Signature"}
             </button>
           </div>
@@ -3617,17 +3654,17 @@ function FormsPage({ caseStore }) {
             <button key={id} onClick={() => { setFormType(id); setShowPreview(false); }}
               style={{padding:"9px 18px",borderRadius:12,border:"none",cursor:"pointer",fontFamily:"inherit",fontSize:13,fontWeight:700,
                 background:formType===id?"#fff":"rgba(255,255,255,0.07)",
-                color:formType===id?"#0a1a13":"rgba(220,245,230,0.6)"}}>
+                color:formType===id?"#0c1a29":"rgba(222,234,246,0.6)"}}>
               {label}
             </button>
           ))}
         </div>
 
         <div className="no-print" style={{marginBottom:16}}>
-          <p style={{fontSize:11,fontWeight:700,color:"rgba(220,245,230,0.4)",textTransform:"uppercase",letterSpacing:"0.1em",marginBottom:8}}>Select Client</p>
-          <select value={selClient} onChange={e => { setSelClient(e.target.value); setShowPreview(false); }} style={{...inputSt,background:"#0f2318"}}>
+          <p style={{fontSize:11,fontWeight:700,color:"rgba(222,234,246,0.4)",textTransform:"uppercase",letterSpacing:"0.1em",marginBottom:8}}>Select Client</p>
+          <select value={selClient} onChange={e => { setSelClient(e.target.value); setShowPreview(false); }} style={{...inputSt,background:"#14273a"}}>
             <option value="">-- Piliin ang client --</option>
-            {clients.map(c => { const lot = caseStore[c]?.lotNo || parseCaseKey(c).lot; return <option key={c} value={c} style={{background:"#0f2318"}}>{caseClientName(c)}{lot ? ` \u2014 Lot ${lot}` : ""}</option>; })}
+            {clients.map(c => { const lot = caseStore[c]?.lotNo || parseCaseKey(c).lot; return <option key={c} value={c} style={{background:"#14273a"}}>{caseClientName(c)}{lot ? ` \u2014 Lot ${lot}` : ""}</option>; })}
           </select>
           {selClient && (
             <div style={{marginTop:8,padding:"8px 12px",borderRadius:10,background:"rgba(52,211,153,0.08)",border:"1px solid rgba(52,211,153,0.2)",fontSize:12}}>
@@ -3640,7 +3677,7 @@ function FormsPage({ caseStore }) {
           <div className="no-print" style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:12,marginBottom:16}}>
             {[["surveyDate","📅 Date of Survey","date"],["letterDate","✉️ Date of Letter","date"],["surveyTime","⏰ Time","text"],["tdNo","TD No.","text"],["octTct","OCT/TCT No.","text"],["requestedBy","Requested by","text"],["barangayCaptain","Barangay Captain Name","text"]].map(([key,label,type]) => (
               <div key={key} style={key==="barangayCaptain"?{gridColumn:"1/-1"}:{}}>
-                <p style={{fontSize:10,color:"rgba(220,245,230,0.4)",marginBottom:4}}>{label}</p>
+                <p style={{fontSize:10,color:"rgba(222,234,246,0.4)",marginBottom:4}}>{label}</p>
                 <input type={type} value={key==="requestedBy"?(fields.requestedBy||selClient):fields[key]}
                   onChange={e => setF(key, e.target.value)}
                   placeholder={key==="surveyTime"?"9:00 AM":key==="requestedBy"?selClient:""}
@@ -3649,7 +3686,7 @@ function FormsPage({ caseStore }) {
             ))}
             {[0,1].map(i => (
               <div key={i}>
-                <p style={{fontSize:10,color:"rgba(220,245,230,0.4)",marginBottom:4}}>Witness {i+1}</p>
+                <p style={{fontSize:10,color:"rgba(222,234,246,0.4)",marginBottom:4}}>Witness {i+1}</p>
                 <input value={fields.witnesses[i]} onChange={e => setF("witnesses", i===0?[e.target.value,fields.witnesses[1]]:[fields.witnesses[0],e.target.value])} placeholder="Name" style={inputSt} />
               </div>
             ))}
@@ -3660,14 +3697,14 @@ function FormsPage({ caseStore }) {
           <div className="no-print" style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:12,marginBottom:16}}>
             {[["invoiceNo","Invoice No.","text"],["dateIssued","Date Issued","text"],["clientAddress","Client Address","text","1/-1"],["clientEmail","Client Email","text"],["clientContact","Client Contact No.","text"],["projectDescription","Project Description","text","1/-1"],["contractPrice","Total Contract Price (₱)","number"],["mobilizationPct","Mobilization %","number"]].map(([key,label,type,col]) => (
               <div key={key} style={col?{gridColumn:col}:{}}>
-                <p style={{fontSize:10,color:"rgba(220,245,230,0.4)",marginBottom:4}}>{label}</p>
+                <p style={{fontSize:10,color:"rgba(222,234,246,0.4)",marginBottom:4}}>{label}</p>
                 <input type={type} value={key==="projectDescription"?(fields.projectDescription||`${surveyType} \u2014 Lot ${lotNo} \u2014 ${location}`):fields[key]}
                   onChange={e => setF(key, e.target.value)} style={inputSt} />
                 {key==="contractPrice" && fields.contractPrice && <p style={{fontSize:11,color:"#34d399",marginTop:4}}>Mobilization: \u20b1{mobilizationAmt.toLocaleString()}</p>}
               </div>
             ))}
             <div style={{gridColumn:"1/-1"}}>
-              <p style={{fontSize:10,color:"rgba(220,245,230,0.4)",marginBottom:4}}>Payment Terms</p>
+              <p style={{fontSize:10,color:"rgba(222,234,246,0.4)",marginBottom:4}}>Payment Terms</p>
               <textarea value={fields.paymentTerms||`This billing represents ${fields.mobilizationPct}% mobilization payment in accordance with the agreed payment terms for the ${surveyType} project.`}
                 onChange={e => setF("paymentTerms",e.target.value)} rows={2} style={{...inputSt,resize:"none"}} />
             </div>
@@ -3682,19 +3719,19 @@ function FormsPage({ caseStore }) {
               ["geHandPlace","Lugar — 'at ___'"],
               ["geSeries","Series of"]].map(([key,label]) => (
               <div key={key}>
-                <p style={{fontSize:10,color:"rgba(220,245,230,0.4)",marginBottom:4}}>{label}</p>
+                <p style={{fontSize:10,color:"rgba(222,234,246,0.4)",marginBottom:4}}>{label}</p>
                 <input value={fields[key]} onChange={e => setF(key, e.target.value)} style={inputSt} />
               </div>
             ))}
             <div style={{gridColumn:"1/-1"}}>
-              <p style={{fontSize:10,color:"rgba(220,245,230,0.4)",marginBottom:4}}>
+              <p style={{fontSize:10,color:"rgba(222,234,246,0.4)",marginBottom:4}}>
                 📝 Laman ng Report — i-type kung ano ang kailangan (tie point, cancellation ng Trans ID, correction, atbp.)
               </p>
               <textarea value={fields.geBody} onChange={e => setF("geBody", e.target.value)} rows={7}
                 placeholder={"Halimbawa:\nThis is to formally confirm that the tie point used in Lot 1057, CAD 386-D, BLLM1 (TRANS) with its corresponding coordinates (N = 1801855.855, E = 371447.86) as point of reference.\n\nBawat linya = bagong talata."}
                 style={{...inputSt,resize:"vertical",lineHeight:1.6}} />
             </div>
-            <p style={{gridColumn:"1/-1",fontSize:11,color:"rgba(220,245,230,0.35)",margin:0}}>
+            <p style={{gridColumn:"1/-1",fontSize:11,color:"rgba(222,234,246,0.35)",margin:0}}>
               ℹ️ Auto-fill: Lot {lotNo} · {municipality}, {province}. Ang Doc/Book/Page No. at petsa ng notaryo ay iiwang blangko.
             </p>
           </div>
@@ -3907,19 +3944,19 @@ function MyProfilePage({ currentUser, onUpdate }) {
     { label: "Address", key: "address", placeholder: "Barangay, Municipality, Province" },
   ];
 
-  const inputSt = { background: "rgba(0,0,0,0.2)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 12, padding: "10px 14px", fontSize: 13, color: "#e8f5ee", fontFamily: "inherit", outline: "none", width: "100%", boxSizing: "border-box" };
+  const inputSt = { background: "rgba(0,0,0,0.2)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 12, padding: "10px 14px", fontSize: 13, color: "#eaf1f8", fontFamily: "inherit", outline: "none", width: "100%", boxSizing: "border-box" };
 
   return (
     <div style={{ maxWidth: 600, display: "flex", flexDirection: "column", gap: 20 }}>
       <Card>
         <p className="eyebrow" style={{ marginBottom: 6 }}>Account Settings</p>
         <h3 className="section-title" style={{ marginBottom: 4 }}>👤 My Profile</h3>
-        <p style={{ fontSize: 12, color: "rgba(220,245,230,0.4)", marginBottom: 20 }}>📧 {currentUser?.email}</p>
+        <p style={{ fontSize: 12, color: "rgba(222,234,246,0.4)", marginBottom: 20 }}>📧 {currentUser?.email}</p>
 
         <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
           {fields.map(f => (
             <div key={f.key} style={{ display: "flex", flexDirection: "column", gap: 5 }}>
-              <label style={{ fontSize: 10, fontWeight: 700, color: "rgba(220,245,230,0.5)", textTransform: "uppercase", letterSpacing: "0.1em" }}>{f.label}</label>
+              <label style={{ fontSize: 10, fontWeight: 700, color: "rgba(222,234,246,0.5)", textTransform: "uppercase", letterSpacing: "0.1em" }}>{f.label}</label>
               <input value={form[f.key]} onChange={e => setForm(p => ({ ...p, [f.key]: e.target.value }))}
                 placeholder={f.placeholder} style={inputSt} />
             </div>
@@ -3933,7 +3970,7 @@ function MyProfilePage({ currentUser, onUpdate }) {
         )}
 
         <button onClick={handleSave}
-          style={{ width: "100%", padding: "13px 0", marginTop: 16, borderRadius: 14, border: "none", background: "#34d399", color: "#0a1a13", fontSize: 14, fontWeight: 800, cursor: "pointer", fontFamily: "inherit" }}>
+          style={{ width: "100%", padding: "13px 0", marginTop: 16, borderRadius: 14, border: "none", background: "#34d399", color: "#0c1a29", fontSize: 14, fontWeight: 800, cursor: "pointer", fontFamily: "inherit" }}>
           💾 Save Changes
         </button>
       </Card>
@@ -3951,8 +3988,8 @@ function MyProfilePage({ currentUser, onUpdate }) {
           )}
         </div>
 
-        <p style={{ fontSize: 13, color: "rgba(220,245,230,0.55)", marginBottom: 16, lineHeight: 1.6 }}>
-          I-connect ang iyong Telegram para makatanggap ng <strong style={{ color: "#e8f5ee" }}>libre</strong> na notifications — bagong schedule, updates, at iba pa.
+        <p style={{ fontSize: 13, color: "rgba(222,234,246,0.55)", marginBottom: 16, lineHeight: 1.6 }}>
+          I-connect ang iyong Telegram para makatanggap ng <strong style={{ color: "#eaf1f8" }}>libre</strong> na notifications — bagong schedule, updates, at iba pa.
         </p>
 
         {/* Step by step guide toggle */}
@@ -3973,7 +4010,7 @@ function MyProfilePage({ currentUser, onUpdate }) {
             ].map(s => (
               <div key={s.step} style={{ display: "flex", gap: 12, alignItems: "flex-start", marginBottom: 10 }}>
                 <span style={{ width: 24, height: 24, borderRadius: "50%", background: "rgba(96,165,250,0.2)", color: "#60a5fa", fontSize: 11, fontWeight: 800, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>{s.step}</span>
-                <p style={{ fontSize: 12, color: "rgba(220,245,230,0.7)", lineHeight: 1.5 }}>{s.text}</p>
+                <p style={{ fontSize: 12, color: "rgba(222,234,246,0.7)", lineHeight: 1.5 }}>{s.text}</p>
               </div>
             ))}
             <div style={{ marginTop: 10, padding: "10px 14px", borderRadius: 10, background: "rgba(0,0,0,0.2)", fontFamily: "monospace", fontSize: 11, color: "#60a5fa", wordBreak: "break-all" }}>
@@ -3985,7 +4022,7 @@ function MyProfilePage({ currentUser, onUpdate }) {
 
         {/* Chat ID input */}
         <div style={{ display: "flex", flexDirection: "column", gap: 6, marginBottom: 12 }}>
-          <label style={{ fontSize: 10, fontWeight: 700, color: "rgba(220,245,230,0.5)", textTransform: "uppercase", letterSpacing: "0.1em" }}>Telegram Chat ID</label>
+          <label style={{ fontSize: 10, fontWeight: 700, color: "rgba(222,234,246,0.5)", textTransform: "uppercase", letterSpacing: "0.1em" }}>Telegram Chat ID</label>
           <input value={telegramId} onChange={e => setTelegramId(e.target.value)}
             placeholder="e.g. 1633018954" style={inputSt} />
         </div>
@@ -4008,7 +4045,7 @@ function MyProfilePage({ currentUser, onUpdate }) {
             📲 Test Connection
           </button>
           <button onClick={handleSave} disabled={!telegramId.trim()}
-            style={{ flex: 1, padding: "11px 0", borderRadius: 12, border: "none", background: telegramId.trim() ? "#60a5fa" : "rgba(96,165,250,0.2)", color: telegramId.trim() ? "#fff" : "rgba(220,245,230,0.3)", fontSize: 13, fontWeight: 700, cursor: telegramId.trim() ? "pointer" : "not-allowed", fontFamily: "inherit" }}>
+            style={{ flex: 1, padding: "11px 0", borderRadius: 12, border: "none", background: telegramId.trim() ? "#60a5fa" : "rgba(96,165,250,0.2)", color: telegramId.trim() ? "#fff" : "rgba(222,234,246,0.3)", fontSize: 13, fontWeight: 700, cursor: telegramId.trim() ? "pointer" : "not-allowed", fontFamily: "inherit" }}>
             💾 Save Chat ID
           </button>
         </div>
@@ -4058,8 +4095,12 @@ export default function EBBernasPortal() {
     setCurrentUser(updatedUser);
   };
 
+  // Activity Log: ang naka-login ang itatalang gumawa ng bawat save
+  setActivityActor(currentUser);
+
   // ── FIREBASE REAL-TIME STATE ──
   const [caseStore, setCaseStoreRaw] = useState(INIT_CASES);
+  const [casesReady, setCasesReady] = useState(false);
   const [isOnline, setIsOnline] = useState(typeof navigator !== "undefined" ? navigator.onLine : true);
 
   useEffect(() => {
@@ -4072,6 +4113,10 @@ export default function EBBernasPortal() {
       window.removeEventListener("offline", goOffline);
     };
   }, []);
+
+  // Sa itaas laging magsimula kapag lumipat ng page o case
+  const contentRef = useRef(null);
+  useEffect(() => { if (contentRef.current) contentRef.current.scrollTop = 0; window.scrollTo(0, 0); }, [activeMenu, selectedClient]);
 
   // Agent guard: kung nasa hindi-pinapayagang menu, ibalik sa Client Dashboard
   useEffect(() => {
@@ -4107,8 +4152,9 @@ export default function EBBernasPortal() {
   // Listen to Firebase in real-time
   useEffect(() => {
     const unsubSchedules = listenSchedules(setSchedulesRaw);
-    const unsubCases = listenCases((data) => {
+    const unsubCases = listenCases((data, fromServer) => {
       setCaseStoreRaw(prev => ({ ...INIT_CASES, ...data }));
+      if (fromServer) setCasesReady(true);
     });
     const unsubEmployees = listenEmployees(setAllEmployeesRaw);
     // Listen to profiles
@@ -4123,13 +4169,11 @@ export default function EBBernasPortal() {
   const setCaseStore = async (val) => {
     const next = typeof val === "function" ? val(caseStore) : val;
     setCaseStoreRaw(next);
-    // Fire lahat ng saves nang PARALLEL (hindi sequential await).
-    // Importante ito para OFFLINE: kung sequential, na-stuck sa unang case
-    // (di natatapos ang setDoc offline) kaya di na-queue ang iba. Ngayon,
-    // agad na-queue lahat sa Firestore cache; awtomatikong mag-sasync online.
-    Object.entries(next).forEach(([clientName, clientData]) => {
-      if (!clientName || !clientName.trim()) return; // skip blank keys
-      saveCase(clientName, clientData).catch((e) => console.error("saveCase failed for", clientName, e));
+    // I-save LANG ang case na talagang nagbago — hindi na lahat ng ~775.
+    // Parallel pa rin (hindi sequential await) para gumana offline: agad na
+    // naka-queue sa Firestore cache at mag-sa-sync pagbalik ng internet.
+    changedCaseKeys(caseStore, next).forEach((clientName) => {
+      saveCase(clientName, next[clientName]).catch((e) => console.error("saveCase failed for", clientName, e));
     });
   };
 
@@ -4148,6 +4192,50 @@ export default function EBBernasPortal() {
         await saveSchedule(s);
       }
     }
+  };
+
+  // ── DENR MONITORING: buod + pop-up pagbukas ng portal ──
+  const updateDenr = async (key, form) => setCaseStore((p) => ({ ...p, [key]: applyDenrUpdate(p[key], form) }));
+  const denrSummary = useMemo(() => buildDenrSummary(caseStore), [caseStore]);
+  const denrContext = useMemo(() => ({ caseStore, onUpdate: updateDenr }), [caseStore]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // ── GOOGLE SHEET AUTO-SYNC ("ALL SUBMITTED" → portal) ──
+  // Pagbukas ng portal at kada SYNC_EVERY_MIN minuto. Isa lang ang aktwal na
+  // nagsi-sync kahit maraming nakabukas (lock sa meta/sheetSync).
+  const [sheetSyncInfo, setSheetSyncInfo] = useState({});
+  const [sheetSyncRunning, setSheetSyncRunning] = useState(false);
+  const caseStoreRef = useRef(caseStore);
+  caseStoreRef.current = caseStore;
+  const sheetSyncBusy = useRef(false);
+  const doSheetSync = async (force = false) => {
+    if (sheetSyncBusy.current) return;
+    sheetSyncBusy.current = true;
+    if (force) setSheetSyncRunning(true);
+    try {
+      await runSheetSync(caseStoreRef.current, { by: currentUser?.email || "", force });
+    } catch (e) {
+      console.warn("Google Sheet sync:", e?.message || e);
+    } finally {
+      sheetSyncBusy.current = false;
+      setSheetSyncRunning(false);
+    }
+  };
+  useEffect(() => onSnapshot(metaRef(), (snap) => setSheetSyncInfo(snap.exists() ? snap.data() : {}), () => {}), []);
+  useEffect(() => {
+    if (!currentUser || currentUser.role === "agent" || !casesReady) return undefined;
+    doSheetSync(false);
+    const t = setInterval(() => doSheetSync(false), SYNC_EVERY_MIN * 60 * 1000);
+    return () => clearInterval(t);
+  }, [currentUser?.email, currentUser?.role, casesReady]); // eslint-disable-line react-hooks/exhaustive-deps
+  const sheetSync = { info: sheetSyncInfo, running: sheetSyncRunning, onSync: () => doSheetSync(true) };
+  const [denrAlertClosed, setDenrAlertClosed] = useState(false);
+  const todayKey = new Date().toLocaleDateString("en-CA");
+  const denrSnoozedToday = (() => {
+    try { return localStorage.getItem("denr_alert_snooze") === todayKey; } catch { return false; }
+  })();
+  const closeDenrAlert = (snoozeToday) => {
+    if (snoozeToday) { try { localStorage.setItem("denr_alert_snooze", todayKey); } catch { /* private mode */ } }
+    setDenrAlertClosed(true);
   };
 
   if (showSplash) return <SplashScreen onDone={() => setShowSplash(false)} />;
@@ -4191,25 +4279,24 @@ export default function EBBernasPortal() {
     return scoped;
   })();
 
-  // Ganoon din para sa AI Assistant: agent = sarili niyang schedules lang.
-  const scopedSchedules = isAgent
-    ? (schedules || []).filter(s => (s.agent || "").trim().toLowerCase() === agentName.toLowerCase())
-    : schedules;
-
   const menus = isAgent ? [
     // Restricted menu para sa agent
     { id: "schedule", label: "📅 Schedule" },
-    { id: "dashboard", label: "Client Dashboard" },
+    { id: "dashboard", label: "📁 Client Dashboard" },
     { id: "profile", label: "👤 My Profile" },
   ] : [
     { id: "overview", label: "🏢 Overview" },
+    { id: "denr", label: `🏛️ DENR Monitoring${denrSummary.action.length ? ` (${denrSummary.action.length})` : ""}` },
+    { id: "lotmap", label: "🗺️ Lot Map" },
     { id: "schedule", label: "📅 Schedule" },
-    { id: "dashboard", label: "Client Dashboard" },
-    { id: "cases", label: "Assigned Cases" },
-    { id: "documents", label: "Documents & Folders" },
-    { id: "checklist", label: "Checklist Tracker" },
-    { id: "messaging", label: "Client Messaging" },
-    { id: "newcase", label: "Create New Case" },
+    { id: "dashboard", label: "📁 Client Dashboard" },
+    // Nakatago muna — mockup pa lang, walang nase-save:
+    //   { id: "cases", label: "Assigned Cases" },        ← laging walang laman
+    //   { id: "documents", label: "Documents & Folders" }, ← walang totoong upload
+    // Ang totoong file upload ay nasa Client Dashboard.
+    { id: "checklist", label: "✅ Checklist Tracker" },
+    { id: "messaging", label: "💬 Client Messaging" },
+    { id: "newcase", label: "➕ Create New Case" },
     { id: "forms", label: "📋 Forms Generator" },
     { id: "birtax", label: "🧮 BIR Tax Calculator" },
     { id: "agents", label: "👥 Agents" },
@@ -4217,27 +4304,40 @@ export default function EBBernasPortal() {
     ...(isAdmin ? [
       { id: "finance", label: "💰 Finance & Payroll" },
       { id: "qrscan", label: "📷 QR Attendance" },
+      { id: "activity", label: "🕘 Activity Log" },
       { id: "import", label: "📥 Import Excel" },
       { id: "admin", label: "👑 Admin Panel" },
     ] : []),
   ];
 
   const setMenu = (m) => { setActiveMenu(m); setSidebarOpen(false); };
+  // Pinasimpleng menu: ang pang-araw-araw lang ang laging nakikita; ang iba ay nasa "Iba pang tools"
+  const DAILY = ["overview", "denr", "lotmap", "activity", "schedule", "dashboard", "newcase", "forms"];
+  const mainMenus = isAgent ? menus : DAILY.map((id) => menus.find((m) => m.id === id)).filter(Boolean);
+  const moreMenus = isAgent ? [] : menus.filter((m) => !DAILY.includes(m.id));
+  const navButton = (m) => (
+    <button key={m.id} onClick={() => setMenu(m.id)} className={`nav-btn ${activeMenu === m.id ? "active" : ""}`}>
+      {m.label}
+    </button>
+  );
+  const openCase = (key) => { setSelectedClient(key); setMenu("dashboard"); };
+  const showDenrAlert = !isAgent && !denrAlertClosed && !denrSnoozedToday
+    && (denrSummary.action.length + denrSummary.stale.length) > 0;
 
   return (
     <>
       <style>{`
         @import url('https://fonts.googleapis.com/css2?family=Sora:wght@400;500;600;700;800&display=swap');
         *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
-        :root { --bg:#0a1a13; --surface:rgba(255,255,255,0.04); --border:rgba(255,255,255,0.09); --text:#e8f5ee; --accent:#34d399; --gold:#fbbf24; }
+        :root { --bg:#0c1a29; --surface:rgba(255,255,255,0.04); --border:rgba(255,255,255,0.09); --text:#eaf1f8; --accent:#dcb86f; --gold:#e9c57b; }
         .portal { min-height:100vh; background:var(--bg); color:var(--text); font-family:'Sora',sans-serif; }
-        .portal-header { border-bottom:1px solid var(--border); background:rgba(10,26,19,0.93); backdrop-filter:blur(16px); position:sticky; top:0; z-index:50; }
+        .portal-header { border-bottom:1px solid var(--border); background:#122335; position:sticky; top:0; z-index:50; }
         .header-inner { max-width:1280px; margin:0 auto; padding:0 24px; height:68px; display:flex; align-items:center; justify-content:space-between; gap:16px; }
         .brand { display:flex; align-items:center; gap:14px; }
-        .brand-logo { width:46px; height:46px; border-radius:14px; background:#fff; display:flex; align-items:center; justify-content:center; font-size:22px; flex-shrink:0; }
+        .brand-logo { height:48px; width:auto; flex-shrink:0; }
         .brand-sup { font-size:10px; letter-spacing:0.2em; text-transform:uppercase; color:var(--accent); font-weight:600; }
         .brand-name { font-size:17px; font-weight:800; }
-        .brand-addr { font-size:10px; color:rgba(220,245,230,0.38); margin-top:2px; }
+        .brand-addr { font-size:10px; color:rgba(222,234,246,0.38); margin-top:2px; }
         .header-actions { display:flex; align-items:center; gap:8px; }
         .portal-layout { max-width:1280px; margin:0 auto; padding:28px 24px; display:flex; gap:24px; }
         .sidebar { width:252px; flex-shrink:0; position:sticky; top:88px; align-self:flex-start; }
@@ -4246,38 +4346,40 @@ export default function EBBernasPortal() {
         .nav-eyebrow { font-size:9px; letter-spacing:0.25em; text-transform:uppercase; color:var(--accent); font-weight:600; margin-bottom:12px; }
         .nav-btn { display:block; width:100%; padding:9px 14px; border-radius:13px; font-size:13px; font-weight:600; text-align:left; cursor:pointer; border:1px solid transparent; background:none; color:var(--text); transition:all 0.15s; margin-bottom:3px; font-family:inherit; }
         .nav-btn:hover { background:rgba(255,255,255,0.06); border-color:var(--border); }
-        .nav-btn.active { background:#fff; color:#0a1a13; }
+        .nav-more { padding:11px 14px; font-size:13px; font-weight:600; color:rgba(222,234,246,0.65); cursor:pointer; border-top:1px solid var(--border); margin-top:6px; }
+        .nav-more:hover { color:var(--text); }
+        .nav-btn.active { background:#fff; color:#0c1a29; }
         .selector-box { background:rgba(0,0,0,0.15); border:1px solid var(--border); border-radius:18px; padding:14px; margin-top:12px; }
         .selector-label { font-size:9px; letter-spacing:0.22em; text-transform:uppercase; color:var(--accent); font-weight:600; margin-bottom:8px; }
         .search-input { background:rgba(255,255,255,0.05); border:1px solid var(--border); border-radius:12px; padding:8px 12px; font-size:13px; color:var(--text); font-family:inherit; outline:none; }
-        .search-input::placeholder { color:rgba(220,245,230,0.3); }
+        .search-input::placeholder { color:rgba(222,234,246,0.3); }
         .search-input:focus { border-color:rgba(52,211,153,0.4); }
         .card { background:var(--surface); border:1px solid var(--border); border-radius:24px; padding:24px; box-shadow:0 4px 32px rgba(0,0,0,0.18); }
         .info-block { background:rgba(0,0,0,0.12); border:1px solid var(--border); border-radius:16px; padding:14px 16px; }
         .info-label { font-size:9px; letter-spacing:0.22em; text-transform:uppercase; color:var(--accent); font-weight:600; margin-bottom:5px; }
-        .info-value { font-size:14px; font-weight:500; color:rgba(220,245,230,0.85); line-height:1.55; }
+        .info-value { font-size:14px; font-weight:500; color:rgba(222,234,246,0.85); line-height:1.55; }
         .eyebrow { font-size:10px; letter-spacing:0.28em; text-transform:uppercase; color:var(--accent); font-weight:600; margin-bottom:5px; }
         .section-title { font-size:21px; font-weight:800; line-height:1.15; }
-        .body-text { font-size:14px; color:rgba(220,245,230,0.72); line-height:1.7; }
+        .body-text { font-size:14px; color:rgba(222,234,246,0.72); line-height:1.7; }
         .badge { display:inline-flex; align-items:center; padding:3px 10px; border-radius:999px; font-size:11px; font-weight:600; white-space:nowrap; }
         .badge-amber { background:rgba(251,191,36,0.15); color:#fcd34d; }
         .badge-blue { background:rgba(56,189,248,0.15); color:#7dd3fc; }
         .badge-green { background:rgba(52,211,153,0.15); color:#6ee7b7; }
-        .badge-neutral { background:rgba(255,255,255,0.08); color:rgba(220,245,230,0.6); }
+        .badge-neutral { background:rgba(255,255,255,0.08); color:rgba(222,234,246,0.6); }
         .badge-rose { background:rgba(251,113,133,0.15); color:#fca5a5; }
         .badge-violet { background:rgba(167,139,250,0.15); color:#c4b5fd; }
-        .btn-primary { background:#fff; color:#0a1a13; border:none; border-radius:12px; padding:8px 16px; font-size:13px; font-weight:700; cursor:pointer; font-family:inherit; transition:opacity 0.15s, transform 0.1s; display:inline-flex; align-items:center; justify-content:center; }
+        .btn-primary { background:#fff; color:#0c1a29; border:none; border-radius:12px; padding:8px 16px; font-size:13px; font-weight:700; cursor:pointer; font-family:inherit; transition:opacity 0.15s, transform 0.1s; display:inline-flex; align-items:center; justify-content:center; }
         .btn-primary:hover { opacity:0.9; transform:scale(1.01); }
         .btn-outline { background:transparent; color:var(--text); border:1px solid var(--border); border-radius:12px; padding:8px 14px; font-size:13px; font-weight:600; cursor:pointer; font-family:inherit; transition:background 0.15s; }
         .btn-outline:hover { background:rgba(255,255,255,0.06); }
-        .btn-gold { background:var(--gold); color:#0a1a13; border:none; border-radius:12px; padding:8px 16px; font-size:13px; font-weight:700; cursor:pointer; font-family:inherit; }
+        .btn-gold { background:var(--gold); color:#0c1a29; border:none; border-radius:12px; padding:8px 16px; font-size:13px; font-weight:700; cursor:pointer; font-family:inherit; }
         .btn-danger { background:rgba(251,113,133,0.1); color:#fca5a5; border:1px solid rgba(251,113,133,0.2); border-radius:12px; padding:6px 12px; font-size:12px; font-weight:600; cursor:pointer; font-family:inherit; transition:background 0.15s; }
         .btn-danger:hover { background:rgba(251,113,133,0.2); }
         .progress-track { height:6px; border-radius:999px; background:rgba(255,255,255,0.1); overflow:hidden; }
         .progress-fill { height:100%; border-radius:999px; background:linear-gradient(90deg,var(--gold),var(--accent)); transition:width 0.6s ease; }
         .checklist-row { display:flex; align-items:center; justify-content:space-between; width:100%; padding:11px 16px; border-radius:14px; border:1px solid var(--border); background:rgba(0,0,0,0.1); color:var(--text); transition:background 0.15s; }
         .checklist-row:hover { background:rgba(255,255,255,0.04); }
-        .check-box { width:18px; height:18px; border-radius:6px; border:1.5px solid rgba(255,255,255,0.25); display:flex; align-items:center; justify-content:center; font-size:10px; color:#0a1a13; flex-shrink:0; transition:all 0.15s; }
+        .check-box { width:18px; height:18px; border-radius:6px; border:1.5px solid rgba(255,255,255,0.25); display:flex; align-items:center; justify-content:center; font-size:10px; color:#0c1a29; flex-shrink:0; transition:all 0.15s; }
         .check-box.checked { background:var(--accent); border-color:var(--accent); }
         .case-card { background:linear-gradient(135deg,rgba(255,255,255,0.08),rgba(255,255,255,0.03)); border:1px solid var(--border); border-radius:22px; padding:20px; cursor:pointer; font-family:inherit; color:var(--text); transition:transform 0.15s,box-shadow 0.15s; text-align:left; width:100%; }
         .case-card:hover { transform:translateY(-2px); box-shadow:0 8px 32px rgba(0,0,0,0.3); }
@@ -4285,21 +4387,21 @@ export default function EBBernasPortal() {
         .folder-card:hover { background:rgba(255,255,255,0.06); }
         .folder-active { border-color:rgba(251,191,36,0.4) !important; background:rgba(251,191,36,0.07) !important; }
         .form-input { width:100%; background:rgba(0,0,0,0.15); border:1px solid var(--border); border-radius:14px; padding:10px 14px; font-size:13px; color:var(--text); font-family:inherit; outline:none; transition:border-color 0.15s; }
-        .form-input::placeholder { color:rgba(220,245,230,0.3); }
+        .form-input::placeholder { color:rgba(222,234,246,0.3); }
         .form-input:focus { border-color:rgba(52,211,153,0.4); }
         .stat-card { background:rgba(0,0,0,0.12); border:1px solid var(--border); border-radius:16px; padding:14px; }
         .stat-icon { font-size:20px; display:block; margin-bottom:6px; }
         .stat-value { font-size:22px; font-weight:800; }
-        .stat-label { font-size:12px; color:rgba(220,245,230,0.55); margin-top:2px; }
+        .stat-label { font-size:12px; color:rgba(222,234,246,0.55); margin-top:2px; }
         .hamburger { display:none; background:none; border:1px solid var(--border); border-radius:10px; padding:7px 10px; color:var(--text); cursor:pointer; font-size:18px; }
         .sidebar-overlay { display:none; }
         /* form preview */
         .form-preview { background:#fff; color:#1a1a1a; border-radius:16px; padding:0; overflow:hidden; font-family:'Sora',sans-serif; }
-        .form-preview-header { background:#0a1a13; padding:20px 24px; text-align:center; }
-        .form-preview-agency { font-size:10px; color:rgba(220,245,230,0.7); letter-spacing:0.05em; line-height:1.6; }
+        .form-preview-header { background:#0c1a29; padding:20px 24px; text-align:center; }
+        .form-preview-agency { font-size:10px; color:rgba(222,234,246,0.7); letter-spacing:0.05em; line-height:1.6; }
         .form-preview-divider { height:1px; background:rgba(255,255,255,0.15); margin:10px 0; }
         .form-preview-title { font-size:16px; font-weight:800; color:#fff; margin:6px 0 4px; letter-spacing:0.05em; }
-        .form-preview-sub { font-size:11px; color:rgba(220,245,230,0.5); }
+        .form-preview-sub { font-size:11px; color:rgba(222,234,246,0.5); }
         .form-preview-body { padding:20px 24px; display:flex; flex-direction:column; gap:8px; }
         .form-preview-row { display:flex; gap:12px; align-items:flex-start; padding:6px 0; border-bottom:1px solid #f0f0f0; }
         .form-preview-label { font-size:11px; font-weight:700; color:#555; min-width:130px; flex-shrink:0; padding-top:1px; }
@@ -4318,7 +4420,8 @@ export default function EBBernasPortal() {
           .brand-addr { display:none; }
           .brand-sup { display:none; }
           .brand-name { font-size:13px; }
-          .brand-logo { width:36px !important; height:36px !important; font-size:18px !important; border-radius:10px !important; }
+          .brand-logo { height:32px; }
+          .header-actions .btn-outline { padding:7px 9px; }
           .brand-version { display:none; }
           .header-inner { padding:0 12px !important; height:56px !important; }
           .user-display-name { max-width:80px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:11px !important; }
@@ -4327,9 +4430,62 @@ export default function EBBernasPortal() {
           .case-table-survey-type { display:none !important; }
           .stat-card { padding:10px !important; }
           .stat-value { font-size:18px !important; }
+          /* Dalawang-column na layout → isang column sa phone */
+          .stack-sm { grid-template-columns: minmax(0,1fr) !important; }
+          .card { padding:18px; }
+        }
+        @media (max-width:480px) {
+          /* Sa maliit na phone: logo lang sa header, tuldok lang ang sync */
+          .brand-text { display:none; }
+          .sync-label { display:none; }
+          .header-actions { gap:6px; }
+        }
+        .content { overflow-wrap:anywhere; }
+        .case-mobile-update { display:none; }
+        .stack-sm > * { min-width:0; }
+        .ov-side .dm-row { grid-template-columns:minmax(0,1fr); padding:10px 12px; }
+        .ov-side .dm-right { text-align:left; align-items:flex-start; flex-direction:row; flex-wrap:wrap; gap:2px 10px; min-width:0; }
+        .ov-side .dm-hint { display:none; }
+        @media (max-width:640px) { .case-mobile-update { display:block; } }
+        .ov { display:flex; flex-direction:column; gap:14px; }
+        .ov-top { display:flex; flex-direction:column; gap:12px; }
+        .ov-stats { display:grid; grid-template-columns:repeat(auto-fit,minmax(130px,1fr)); gap:10px; }
+        .ov-side { display:contents; }
+        .ov-profile { order:9; }
+        .ov-profile summary { cursor:pointer; font-size:13px; font-weight:600; min-height:28px; }
+        .portal ::-webkit-scrollbar { width:10px; height:10px; }
+        .portal ::-webkit-scrollbar-thumb { background:rgba(222,234,246,0.2); border-radius:10px; border:2px solid transparent; background-clip:padding-box; }
+        /* Computer: buong screen. Naka-fix ang header at menu; ang laman lang ang nag-i-scroll.
+           "screen" lang para hindi maputol ang pag-print ng forms. */
+        @media screen and (min-width:1025px) {
+          .portal { height:100vh; display:flex; flex-direction:column; overflow:hidden; }
+          .portal-header { position:static; flex:none; }
+          .header-inner { max-width:none; height:60px; padding:0 20px; }
+          .portal-layout { flex:1; min-height:0; width:100%; max-width:none; padding:14px 20px; gap:16px; }
+          .sidebar { position:static; width:236px; height:100%; overflow-y:auto; }
+          .sidebar-box { border-radius:16px; padding:14px 12px; }
+          .nav-btn { padding:8px 12px; border-radius:10px; }
+          .content { height:100%; overflow-y:auto; }
+          .card { padding:18px; border-radius:16px; box-shadow:none; }
+          .section-title { font-size:18px; }
+          .ov { display:grid; grid-template-columns:minmax(0,1fr) minmax(320px,26%); grid-template-rows:auto minmax(0,1fr); height:100%; min-height:520px; }
+          .ov-top { grid-column:1 / -1; flex-direction:row; align-items:center; gap:24px; }
+          .ov-top h1 { font-size:24px !important; white-space:nowrap; }
+          .ov-stats { flex:1; }
+          .ov-stats .stat-card { display:grid; grid-template-columns:auto 1fr; column-gap:10px; align-items:center; padding:9px 14px; }
+          .ov-stats .stat-icon { grid-row:span 2; margin:0; }
+          .ov-stats .stat-value { line-height:1.1; }
+          .ov-stats .stat-label { margin:0; }
+          .ov-main { grid-column:1; grid-row:2; min-height:0; }
+          .ov-main > .card { height:100%; display:flex; flex-direction:column; }
+          .ov-rows > * { flex-shrink:0; }
+          .ov-rows { flex:1; min-height:0; overflow-y:auto; padding-right:6px; }
+          .ov-side { display:flex; flex-direction:column; gap:14px; grid-column:2; grid-row:2; min-height:0; overflow-y:auto; }
+          .case-table-row { padding:7px 12px !important; }
         }
       `}</style>
 
+      <UpdateNotice />
       <div className="portal">
         {!isOnline && (
           <div style={{ background: "rgba(251,191,36,0.15)", borderBottom: "1px solid rgba(251,191,36,0.4)", color: "#fbbf24", textAlign: "center", padding: "8px 12px", fontSize: 12, fontWeight: 700 }}>
@@ -4340,12 +4496,11 @@ export default function EBBernasPortal() {
           <div className="header-inner">
             <div className="brand">
               <button className="hamburger" onClick={() => setSidebarOpen(!sidebarOpen)}>☰</button>
-              <div className="brand-logo">🏛️</div>
-              <div>
-                <p className="brand-sup">E.B. Bernas Land Consultancy</p>
-                <p className="brand-name">EB BERNAS PORTAL V1</p>
+              <img className="brand-logo" src={logoMark} alt="E.B. Bernas Land Consultancy" />
+              <div className="brand-text">
+                <p className="brand-name">E.B. Bernas Portal</p>
                 <p className="brand-addr">No. 051, Brgy. Garrita, Bani, Pangasinan</p>
-                <p className="brand-version" style={{ fontSize: 9, color: "rgba(220,245,230,0.3)", marginTop: 1 }}>v1.1.0 — Jul 3, 2026</p>
+                <p className="brand-version" style={{ fontSize: 9, color: "rgba(222,234,246,0.3)", marginTop: 1 }}>v1.1.0 — Jul 3, 2026</p>
               </div>
             </div>
             <div className="header-actions">
@@ -4356,10 +4511,10 @@ export default function EBBernasPortal() {
                   border: isOnline ? "1px solid rgba(52,211,153,0.35)" : "1px solid rgba(251,191,36,0.4)",
                   color: isOnline ? "#34d399" : "#fbbf24" }}>
                 <span style={{ width: 8, height: 8, borderRadius: 999, background: isOnline ? "#34d399" : "#fbbf24", boxShadow: isOnline ? "0 0 6px #34d399" : "0 0 6px #fbbf24" }} />
-                {isOnline ? "Naka-sync" : "Offline"}
+                <span className="sync-label">{isOnline ? "Naka-sync" : "Offline"}</span>
               </div>
-              <div style={{ fontSize: 12, color: "rgba(220,245,230,0.6)", textAlign: "right" }}>
-                <p className="user-display-name" style={{ fontWeight: 600, color: "#e8f5ee" }}>{currentUser.displayName}</p>
+              <div style={{ fontSize: 12, color: "rgba(222,234,246,0.6)", textAlign: "right" }}>
+                <p className="user-display-name" style={{ fontWeight: 600, color: "#eaf1f8" }}>{currentUser.displayName}</p>
                 <p style={{ fontSize: 10, color: isAdmin ? "#fbbf24" : isAgent ? "#a78bfa" : "#34d399" }}>{isAdmin ? "👑 Admin" : isAgent ? "🤝 Agent" : "👤 Employee"}</p>
               </div>
               <button onClick={() => setShowChangePw(true)} className="btn-outline" style={{ fontSize: 11 }} title="Palitan ang password">🔑</button>
@@ -4375,12 +4530,13 @@ export default function EBBernasPortal() {
             <div className="sidebar-box">
               <p className="nav-eyebrow">Main Menu</p>
               <div style={{ marginBottom: 14 }}>
-                {menus.map((m) => (
-                  <button key={m.id} onClick={() => setMenu(m.id)}
-                    className={`nav-btn ${activeMenu === m.id ? "active" : ""}`}>
-                    {m.label}
-                  </button>
-                ))}
+                {mainMenus.map(navButton)}
+                {moreMenus.length > 0 && (
+                  <details key={String(moreMenus.some((m) => m.id === activeMenu))} open={moreMenus.some((m) => m.id === activeMenu)}>
+                    <summary className="nav-more">Iba pang tools ({moreMenus.length})</summary>
+                    {moreMenus.map(navButton)}
+                  </details>
+                )}
               </div>
               <div className="selector-box">
                 <p className="selector-label">Search Clients</p>
@@ -4400,7 +4556,7 @@ export default function EBBernasPortal() {
                     })
                     .sort((a, b) => a.localeCompare(b));
                   if (matches.length === 0) return (
-                    <p style={{ fontSize: 11, color: "rgba(220,245,230,0.35)", marginBottom: 10, textAlign: "center", padding: "6px 0" }}>
+                    <p style={{ fontSize: 11, color: "rgba(222,234,246,0.35)", marginBottom: 10, textAlign: "center", padding: "6px 0" }}>
                       Walang nahanap na "{search}"
                     </p>
                   );
@@ -4411,13 +4567,13 @@ export default function EBBernasPortal() {
                         return (
                           <button key={k} onClick={() => { setSelectedClient(k); setMenu("dashboard"); setSearch(""); }}
                             style={{ textAlign: "left", padding: "7px 10px", borderRadius: 8, border: "1px solid rgba(255,255,255,0.07)", background: "rgba(0,0,0,0.2)", cursor: "pointer", fontFamily: "inherit" }}>
-                            <span style={{ fontSize: 12, fontWeight: 700, color: "#e8f5ee", display: "block" }}>{caseClientName(k)}</span>
-                            {lot && <span style={{ fontSize: 10, color: "rgba(220,245,230,0.4)" }}>🏷️ Lot {lot}</span>}
+                            <span style={{ fontSize: 12, fontWeight: 700, color: "#eaf1f8", display: "block" }}>{caseClientName(k)}</span>
+                            {lot && <span style={{ fontSize: 10, color: "rgba(222,234,246,0.4)" }}>🏷️ Lot {lot}</span>}
                           </button>
                         );
                       })}
                       {matches.length > 12 && (
-                        <p style={{ fontSize: 10, color: "rgba(220,245,230,0.3)", textAlign: "center", marginTop: 2 }}>
+                        <p style={{ fontSize: 10, color: "rgba(222,234,246,0.3)", textAlign: "center", marginTop: 2 }}>
                           +{matches.length - 12} pa — i-detalye ang hanap
                         </p>
                       )}
@@ -4440,7 +4596,7 @@ export default function EBBernasPortal() {
                     <button key={id} onClick={() => setClientCategory(id)}
                       style={{ flex:1, fontSize:9, padding:"4px 2px", borderRadius:8, border:"none", cursor:"pointer", fontFamily:"inherit", fontWeight:700,
                         background: clientCategory===id ? "#fff" : "rgba(255,255,255,0.07)",
-                        color: clientCategory===id ? "#0a1a13" : "rgba(220,245,230,0.5)" }}>
+                        color: clientCategory===id ? "#0c1a29" : "rgba(222,234,246,0.5)" }}>
                       {label}
                     </button>
                   ))}
@@ -4475,19 +4631,19 @@ export default function EBBernasPortal() {
                         const lots = keys.filter(k => caseClientName(k) === nm);
                         if (lots.length === 1) { setSelectedClient(lots[0]); setMenu("dashboard"); }
                       }}
-                        className="search-input" style={{ width: "100%", cursor: "pointer", marginBottom: 6, background: quickName ? "rgba(52,211,153,0.15)" : "rgba(0,0,0,0.2)", color: quickName ? "#34d399" : "rgba(220,245,230,0.5)", fontWeight: quickName ? 700 : 400, border: quickName ? "1px solid rgba(52,211,153,0.35)" : "1px solid rgba(255,255,255,0.08)" }}>
+                        className="search-input" style={{ width: "100%", cursor: "pointer", marginBottom: 6, background: quickName ? "rgba(52,211,153,0.15)" : "rgba(0,0,0,0.2)", color: quickName ? "#34d399" : "rgba(222,234,246,0.5)", fontWeight: quickName ? 700 : 400, border: quickName ? "1px solid rgba(52,211,153,0.35)" : "1px solid rgba(255,255,255,0.08)" }}>
                         <option value="">-- Piliin ang Client --</option>
-                        {names.map(nm => <option key={nm} value={nm} style={{ background: "#0f2318", color: "#e8f5ee" }}>{nm}</option>)}
+                        {names.map(nm => <option key={nm} value={nm} style={{ background: "#14273a", color: "#eaf1f8" }}>{nm}</option>)}
                       </select>
 
                       {/* Dropdown 2 — Lot (lalabas kung may 2+ lots) */}
                       {quickName && lotsForName.length > 1 && (
                         <select value={selectedClient} onChange={(e) => { setSelectedClient(e.target.value); setMenu("dashboard"); }}
                           className="search-input" style={{ width: "100%", cursor: "pointer", background: "rgba(96,165,250,0.12)", color: "#60a5fa", fontWeight: 700, border: "1px solid rgba(96,165,250,0.35)" }}>
-                          <option value="" style={{ background: "#0f2318" }}>-- Piliin ang Lot ({lotsForName.length}) --</option>
+                          <option value="" style={{ background: "#14273a" }}>-- Piliin ang Lot ({lotsForName.length}) --</option>
                           {lotsForName.map(k => {
                             const lot = scopedCaseStore[k]?.lotNo || parseCaseKey(k).lot || "Walang lot";
-                            return <option key={k} value={k} style={{ background: "#0f2318", color: "#e8f5ee" }}>🏷️ Lot {lot}</option>;
+                            return <option key={k} value={k} style={{ background: "#14273a", color: "#eaf1f8" }}>🏷️ Lot {lot}</option>;
                           })}
                         </select>
                       )}
@@ -4498,8 +4654,10 @@ export default function EBBernasPortal() {
             </div>
           </aside>
 
-          <main className="content">
-            {activeMenu === "overview" && !isAgent && <OverviewPage caseStore={caseStore} setCaseStore={setCaseStore} schedules={schedules} currentUser={currentUser} setActiveMenu={setActiveMenu} setSelectedClient={setSelectedClient} />}
+          <DenrContext.Provider value={denrContext}>
+          <main className="content" ref={contentRef}>
+            {activeMenu === "overview" && !isAgent && <OverviewPage caseStore={caseStore} setCaseStore={setCaseStore} schedules={schedules} currentUser={currentUser} setActiveMenu={setActiveMenu} setSelectedClient={setSelectedClient} denrSummary={denrSummary} sheetSync={sheetSync} />}
+            {activeMenu === "denr" && !isAgent && <DenrMonitorPage summary={denrSummary} onOpenCase={openCase} sync={sheetSync} onUpdate={updateDenr} />}
             {activeMenu === "schedule" && <SchedulePage schedules={schedules} setSchedules={setSchedules} caseStore={scopedCaseStore} setCaseStore={setCaseStore} setActiveMenu={setMenu} setSelectedClient={setSelectedClient} globalEmployees={allEmployeesMerged} isAgent={isAgent} currentUser={currentUser} />}
             {activeMenu === "dashboard" && <DashboardPage client={selectedClient} caseStore={scopedCaseStore} setCaseStore={setCaseStore} isAdmin={isAdmin} currentUser={currentUser} />}
             {activeMenu === "cases" && !isAgent && <CasesPage setClient={setSelectedClient} setMenu={setMenu} search={search} setSearch={setSearch} />}
@@ -4513,18 +4671,23 @@ export default function EBBernasPortal() {
             {activeMenu === "admin" && isAdmin && <EmployeeManager currentUser={currentUser} />}
             {activeMenu === "finance" && isAdmin && <FinancePage isAdmin={isAdmin} currentUser={currentUser} globalEmployees={allEmployeesMerged} schedules={schedules} />}
             {activeMenu === "qrscan" && isAdmin && <QRAttendancePage globalEmployees={allEmployeesMerged} isAdmin={isAdmin} />}
+            {activeMenu === "lotmap" && !isAgent && <LotMapPage store={firestoreLotStore} caseStore={caseStore} isAdmin={isAdmin} onOpenCase={openCase} />}
+            {activeMenu === "activity" && isAdmin && <ActivityPage caseStore={caseStore} onOpenCase={openCase} />}
             {activeMenu === "import" && isAdmin && <ImportPage caseStore={caseStore} isAdmin={isAdmin} setActiveMenu={setMenu} />}
             {activeMenu === "profile" && <MyProfilePage currentUser={currentUser} onUpdate={handleUpdateProfile} />}
           </main>
+          </DenrContext.Provider>
         </div>
       </div>
       {showChangePw && <ChangePasswordModal currentUser={currentUser} onClose={() => setShowChangePw(false)} />}
-      <AIAssistant
-        caseStore={scopedCaseStore}
-        schedules={scopedSchedules}
-        employees={allEmployeesMerged}
-        currentUser={currentUser}
-      />
+      {showDenrAlert && (
+        <DenrAlert
+          summary={denrSummary}
+          onClose={closeDenrAlert}
+          onOpenPage={(snoozeToday) => { closeDenrAlert(snoozeToday); setMenu("denr"); }}
+          onOpenCase={(key) => { closeDenrAlert(false); openCase(key); }}
+        />
+      )}
     </>
   );
 }
@@ -4563,13 +4726,6 @@ function ChangePasswordModal({ currentUser, onClose }) {
         if (found) break;
       }
       if (!found) { setStatus("Hindi mahanap ang account."); return; }
-      // I-update ang naka-remember na credentials kung meron
-      try {
-        const rem = JSON.parse(localStorage.getItem("ebernas_remember") || "{}");
-        if ((rem.email || "").toLowerCase() === email) {
-          localStorage.setItem("ebernas_remember", JSON.stringify({ email: rem.email, password: newPw }));
-        }
-      } catch {}
       setStatus("done");
       setTimeout(onClose, 1500);
     } catch (e) {
@@ -4578,14 +4734,14 @@ function ChangePasswordModal({ currentUser, onClose }) {
     }
   };
 
-  const inp = { width: "100%", background: "rgba(0,0,0,0.25)", border: "1px solid rgba(255,255,255,0.12)", borderRadius: 10, padding: "10px 12px", fontSize: 14, color: "#e8f5ee", fontFamily: "inherit", outline: "none", boxSizing: "border-box" };
+  const inp = { width: "100%", background: "rgba(0,0,0,0.25)", border: "1px solid rgba(255,255,255,0.12)", borderRadius: 10, padding: "10px 12px", fontSize: 14, color: "#eaf1f8", fontFamily: "inherit", outline: "none", boxSizing: "border-box" };
 
   return (
     <div onClick={onClose} style={{ position: "fixed", inset: 0, zIndex: 400, background: "rgba(0,0,0,0.75)", display: "flex", alignItems: "center", justifyContent: "center", padding: 24 }}>
-      <div onClick={e => e.stopPropagation()} style={{ background: "#0f2318", border: "1px solid rgba(96,165,250,0.3)", borderRadius: 24, padding: 28, maxWidth: 400, width: "100%", boxShadow: "0 24px 64px rgba(0,0,0,0.6)" }}>
+      <div onClick={e => e.stopPropagation()} style={{ background: "#14273a", border: "1px solid rgba(96,165,250,0.3)", borderRadius: 24, padding: 28, maxWidth: 400, width: "100%", boxShadow: "0 24px 64px rgba(0,0,0,0.6)" }}>
         <p style={{ fontSize: 10, fontWeight: 700, letterSpacing: "0.2em", textTransform: "uppercase", color: "#60a5fa", marginBottom: 6 }}>🔑 Security</p>
         <h3 style={{ fontSize: 18, fontWeight: 800, marginBottom: 4 }}>Palitan ang Password</h3>
-        <p style={{ fontSize: 12, color: "rgba(220,245,230,0.5)", marginBottom: 18 }}>Account: {currentUser?.email}</p>
+        <p style={{ fontSize: 12, color: "rgba(222,234,246,0.5)", marginBottom: 18 }}>Account: {currentUser?.email}</p>
 
         {status === "done" ? (
           <div style={{ textAlign: "center", padding: "16px 0" }}>

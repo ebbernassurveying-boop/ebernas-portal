@@ -14,7 +14,7 @@ function SectionHeader({ eyebrow, title }) {
   return (
     <div style={{ marginBottom: 16 }}>
       {eyebrow && <p style={{ fontSize: 10, fontWeight: 700, letterSpacing: "0.15em", textTransform: "uppercase", color: "#34d399", marginBottom: 4 }}>{eyebrow}</p>}
-      <h3 style={{ fontSize: 18, fontWeight: 800, color: "#e8f5ee" }}>{title}</h3>
+      <h3 style={{ fontSize: 18, fontWeight: 800, color: "#eaf1f8" }}>{title}</h3>
     </div>
   );
 }
@@ -84,9 +84,9 @@ const DONATION_EXEMPT    = 250000;    // Donor's tax — taunang exempt
 const peso = (n) => "₱" + (Number(n) || 0).toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const num = (v) => Number(String(v).replace(/,/g, "")) || 0;
 
-const inputStyle = { width: "100%", background: "rgba(0,0,0,0.2)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 10, padding: "9px 12px", fontSize: 13, color: "#e8f5ee", fontFamily: "inherit", outline: "none", boxSizing: "border-box" };
-const labelStyle = { fontSize: 10, fontWeight: 700, color: "rgba(220,245,230,0.5)", textTransform: "uppercase", letterSpacing: "0.08em", marginBottom: 5, display: "block" };
-const optStyle = { background: "#0f2318" };
+const inputStyle = { width: "100%", background: "rgba(0,0,0,0.2)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 10, padding: "9px 12px", fontSize: 13, color: "#eaf1f8", fontFamily: "inherit", outline: "none", boxSizing: "border-box" };
+const labelStyle = { fontSize: 10, fontWeight: 700, color: "rgba(222,234,246,0.5)", textTransform: "uppercase", letterSpacing: "0.08em", marginBottom: 5, display: "block" };
+const optStyle = { background: "#14273a" };
 
 // ── ZONAL VALUE MANAGER (admin only) ─────────────────────────────────────────
 // Para sa MANUAL na entries lang — mga lugar na wala sa opisyal na BIR schedule,
@@ -196,12 +196,12 @@ function ZonalValueManager({ zonalList }) {
         </div>
         <div style={{ display: "flex", gap: 8 }}>
           <button onClick={save} disabled={saving}
-            style={{ fontSize: 12, fontWeight: 700, padding: "9px 18px", borderRadius: 999, border: "none", cursor: "pointer", fontFamily: "inherit", background: "#34d399", color: "#0a1a13", opacity: saving ? 0.6 : 1 }}>
+            style={{ fontSize: 12, fontWeight: 700, padding: "9px 18px", borderRadius: 999, border: "none", cursor: "pointer", fontFamily: "inherit", background: "#34d399", color: "#0c1a29", opacity: saving ? 0.6 : 1 }}>
             {saving ? "Sinusave..." : editId ? "💾 I-update" : "💾 I-save"}
           </button>
           {editId && (
             <button onClick={reset}
-              style={{ fontSize: 12, fontWeight: 700, padding: "9px 18px", borderRadius: 999, border: "1px solid rgba(255,255,255,0.15)", cursor: "pointer", fontFamily: "inherit", background: "transparent", color: "rgba(220,245,230,0.7)" }}>
+              style={{ fontSize: 12, fontWeight: 700, padding: "9px 18px", borderRadius: 999, border: "1px solid rgba(255,255,255,0.15)", cursor: "pointer", fontFamily: "inherit", background: "transparent", color: "rgba(222,234,246,0.7)" }}>
               Kanselahin
             </button>
           )}
@@ -211,7 +211,7 @@ function ZonalValueManager({ zonalList }) {
       <input value={filter} onChange={e => setFilter(e.target.value)} placeholder="🔍 Hanapin..." style={{ ...inputStyle, marginBottom: 12 }} />
 
       {visible.length === 0 ? (
-        <p style={{ fontSize: 12, color: "rgba(220,245,230,0.4)", textAlign: "center", padding: "18px 0" }}>
+        <p style={{ fontSize: 12, color: "rgba(222,234,246,0.4)", textAlign: "center", padding: "18px 0" }}>
           Walang manual na entry. Ayos lang — nasa files na ang opisyal na BIR schedule.
         </p>
       ) : (
@@ -219,8 +219,8 @@ function ZonalValueManager({ zonalList }) {
           {visible.map(z => (
             <div key={z.id} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, background: "rgba(0,0,0,0.15)", borderRadius: 10, padding: "9px 12px" }}>
               <div style={{ minWidth: 0 }}>
-                <p style={{ fontSize: 12, fontWeight: 700, color: "#e8f5ee" }}>{z.municipality} · {z.barangay}</p>
-                <p style={{ fontSize: 10, color: "rgba(220,245,230,0.45)" }}>
+                <p style={{ fontSize: 12, fontWeight: 700, color: "#eaf1f8" }}>{z.municipality} · {z.barangay}</p>
+                <p style={{ fontSize: 10, color: "rgba(222,234,246,0.45)" }}>
                   {z.street || "—"}{z.vicinity ? ` · ${z.vicinity}` : ""} · {classLabel(z.classification)} · {peso(z.pricePerSqm)}/sqm
                 </p>
               </div>
@@ -229,8 +229,8 @@ function ZonalValueManager({ zonalList }) {
                   style={{ fontSize: 12, padding: "4px 9px", borderRadius: 8, border: "none", cursor: "pointer", background: "rgba(96,165,250,0.15)", color: "#60a5fa" }}>✏️</button>
                 {confirmDel === z.id ? (
                   <>
-                    <button onClick={() => doDelete(z.id)} style={{ fontSize: 10, fontWeight: 700, padding: "4px 9px", borderRadius: 8, border: "none", cursor: "pointer", background: "#f87171", color: "#0a1a13" }}>Sigurado</button>
-                    <button onClick={() => setConfirmDel(null)} style={{ fontSize: 10, padding: "4px 9px", borderRadius: 8, border: "none", cursor: "pointer", background: "rgba(255,255,255,0.1)", color: "rgba(220,245,230,0.7)" }}>Hindi</button>
+                    <button onClick={() => doDelete(z.id)} style={{ fontSize: 10, fontWeight: 700, padding: "4px 9px", borderRadius: 8, border: "none", cursor: "pointer", background: "#f87171", color: "#0c1a29" }}>Sigurado</button>
+                    <button onClick={() => setConfirmDel(null)} style={{ fontSize: 10, padding: "4px 9px", borderRadius: 8, border: "none", cursor: "pointer", background: "rgba(255,255,255,0.1)", color: "rgba(222,234,246,0.7)" }}>Hindi</button>
                   </>
                 ) : (
                   <button onClick={() => setConfirmDel(z.id)} title="Burahin"
@@ -453,7 +453,7 @@ export default function BIRCalculatorPage({ isAdmin = false }) {
     flex: 1, fontSize: 12, padding: "8px 0", borderRadius: 999, border: "none", cursor: "pointer",
     fontFamily: "inherit", fontWeight: 700, transition: "all 0.15s",
     background: active ? "#34d399" : "rgba(255,255,255,0.07)",
-    color: active ? "#0a1a13" : "rgba(220,245,230,0.6)",
+    color: active ? "#0c1a29" : "rgba(222,234,246,0.6)",
   });
 
   return (
@@ -473,7 +473,7 @@ export default function BIRCalculatorPage({ isAdmin = false }) {
           {mode === "sale" && (
             <div style={{ background: "rgba(167,139,250,0.08)", border: "1px solid rgba(167,139,250,0.28)", borderRadius: 14, padding: 14, marginBottom: 16 }}>
               <p style={{ fontSize: 11, fontWeight: 800, color: "#a78bfa", marginBottom: 3 }}>🏢 Uri ng asset ng nagbebenta</p>
-              <p style={{ fontSize: 10, color: "rgba(220,245,230,0.45)", marginBottom: 10 }}>
+              <p style={{ fontSize: 10, color: "rgba(222,234,246,0.45)", marginBottom: 10 }}>
                 Ito ang nagtatakda ng buwis — hindi kung indibidwal o company. Ang company na may lupang hindi gamit sa negosyo ay CGT 6% pa rin.
               </p>
 
@@ -483,7 +483,7 @@ export default function BIRCalculatorPage({ isAdmin = false }) {
               </div>
 
               {assetType === "capital" ? (
-                <p style={{ fontSize: 10, color: "rgba(220,245,230,0.5)", marginTop: 8 }}>
+                <p style={{ fontSize: 10, color: "rgba(222,234,246,0.5)", marginTop: 8 }}>
                   Hindi gamit sa negosyo. <strong style={{ color: "#34d399" }}>CGT 6% — final tax.</strong> Walang VAT, walang income tax sa tubo.
                 </p>
               ) : (
@@ -494,7 +494,7 @@ export default function BIRCalculatorPage({ isAdmin = false }) {
                       <button onClick={() => setHabitual(true)} style={chip(habitual)}>Oo — dealer / HLURB</button>
                       <button onClick={() => setHabitual(false)} style={chip(!habitual)}>Hindi</button>
                     </div>
-                    <p style={{ fontSize: 10, color: "rgba(220,245,230,0.4)", marginTop: 5 }}>
+                    <p style={{ fontSize: 10, color: "rgba(222,234,246,0.4)", marginTop: 5 }}>
                       CWT ngayon: <strong style={{ color: "#a78bfa" }}>{cwtRate}%</strong>
                       {habitual ? " — ≤₱500k: 1.5% · ₱500k–₱2M: 3% · >₱2M: 5%" : " — hindi habitually engaged"}
                     </p>
@@ -502,9 +502,9 @@ export default function BIRCalculatorPage({ isAdmin = false }) {
 
                   <label style={{ display: "flex", alignItems: "center", gap: 8, cursor: "pointer" }}>
                     <input type="checkbox" checked={hasVat} onChange={e => setHasVat(e.target.checked)} style={{ width: 16, height: 16, cursor: "pointer" }} />
-                    <span style={{ fontSize: 12, color: "#e8f5ee" }}>May VAT (12%)</span>
+                    <span style={{ fontSize: 12, color: "#eaf1f8" }}>May VAT (12%)</span>
                   </label>
-                  <p style={{ fontSize: 10, color: "rgba(220,245,230,0.4)", marginTop: -6 }}>
+                  <p style={{ fontSize: 10, color: "rgba(222,234,246,0.4)", marginTop: -6 }}>
                     Karaniwang may VAT ang ordinary asset. Exempt ang house-and-lot na ≤₱3.6M (RR 1-2024) — pero iba ang tuntunin sa bakanteng lote. I-verify sa RDO.
                   </p>
 
@@ -526,7 +526,7 @@ export default function BIRCalculatorPage({ isAdmin = false }) {
           {/* ── Zonal picker ── */}
           <div style={{ background: "rgba(96,165,250,0.08)", border: "1px solid rgba(96,165,250,0.25)", borderRadius: 14, padding: 14, marginBottom: 16 }}>
             <p style={{ fontSize: 11, fontWeight: 800, color: "#60a5fa", marginBottom: 4 }}>📍 Zonal Value mula sa BIR schedule</p>
-            <p style={{ fontSize: 10, color: "rgba(220,245,230,0.45)", marginBottom: 10 }}>
+            <p style={{ fontSize: 10, color: "rgba(222,234,246,0.45)", marginBottom: 10 }}>
               {zIndex ? `${zIndex.do} · Epektibo ${zIndex.effectivity} · ${zIndex.source}` : "Kinukuha ang files..."}
             </p>
 
@@ -578,11 +578,11 @@ export default function BIRCalculatorPage({ isAdmin = false }) {
 
             {selected && (
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
-                <p style={{ fontSize: 12, color: "#e8f5ee" }}>
+                <p style={{ fontSize: 12, color: "#eaf1f8" }}>
                   {peso(pricePerSqm)}/sqm × {(num(area) || 0).toLocaleString("en-PH")} sqm = <strong style={{ color: "#60a5fa" }}>{peso(computedZonal)}</strong>
                 </p>
                 <button onClick={applyZonal} disabled={computedZonal <= 0}
-                  style={{ fontSize: 11, fontWeight: 700, padding: "6px 12px", borderRadius: 999, border: "none", cursor: "pointer", fontFamily: "inherit", background: "#60a5fa", color: "#0a1a13", opacity: computedZonal > 0 ? 1 : 0.5 }}>
+                  style={{ fontSize: 11, fontWeight: 700, padding: "6px 12px", borderRadius: 999, border: "none", cursor: "pointer", fontFamily: "inherit", background: "#60a5fa", color: "#0c1a29", opacity: computedZonal > 0 ? 1 : 0.5 }}>
                   ⬇️ Gamitin
                 </button>
               </div>
@@ -613,7 +613,7 @@ export default function BIRCalculatorPage({ isAdmin = false }) {
             {mode === "estate" && (
               <div style={{ background: "rgba(251,191,36,0.07)", border: "1px solid rgba(251,191,36,0.25)", borderRadius: 12, padding: 14, display: "flex", flexDirection: "column", gap: 12 }}>
                 <p style={{ fontSize: 11, fontWeight: 800, color: "#fbbf24" }}>⚰️ Estate Deductions (TRAIN Law)</p>
-                <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12, color: "#e8f5ee" }}>
+                <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12, color: "#eaf1f8" }}>
                   <span>Standard Deduction</span><strong>{peso(STANDARD_DEDUCTION)}</strong>
                 </div>
                 <div>
@@ -624,7 +624,7 @@ export default function BIRCalculatorPage({ isAdmin = false }) {
                   <label style={labelStyle}>➕ Iba pang deductions</label>
                   <input value={otherDeductions} onChange={e => setOtherDeductions(e.target.value)} placeholder="0.00" inputMode="decimal" style={inputStyle} />
                 </div>
-                <div style={{ borderTop: "1px solid rgba(251,191,36,0.2)", paddingTop: 10, fontSize: 12, color: "#e8f5ee" }}>
+                <div style={{ borderTop: "1px solid rgba(251,191,36,0.2)", paddingTop: 10, fontSize: 12, color: "#eaf1f8" }}>
                   <div style={{ display: "flex", justifyContent: "space-between" }}><span>Kabuuang deductions</span><strong>{peso(totalDeductions)}</strong></div>
                   <div style={{ display: "flex", justifyContent: "space-between", marginTop: 4 }}><span>Net estate</span><strong style={{ color: netEstate > 0 ? "#fbbf24" : "#34d399" }}>{peso(netEstate)}</strong></div>
                 </div>
@@ -638,12 +638,12 @@ export default function BIRCalculatorPage({ isAdmin = false }) {
             <div>
               <label style={labelStyle}>🏢 Transfer Tax Rate (%) — LGU</label>
               <input value={transferRate} onChange={e => setTransferRate(e.target.value)} placeholder="0.75" inputMode="decimal" style={inputStyle} />
-              <p style={{ fontSize: 10, color: "rgba(220,245,230,0.4)", marginTop: 5 }}>Default 7.5% — praktika ng opisina. Iba-iba kada LGU; i-verify sa Treasurer.</p>
+              <p style={{ fontSize: 10, color: "rgba(222,234,246,0.4)", marginTop: 5 }}>Default 7.5% — praktika ng opisina. Iba-iba kada LGU; i-verify sa Treasurer.</p>
             </div>
             <div style={{ background: "rgba(52,211,153,0.06)", border: "1px solid rgba(52,211,153,0.2)", borderRadius: 12, padding: 14, display: "flex", flexDirection: "column", gap: 12 }}>
               <div>
                 <p style={{ fontSize: 11, fontWeight: 800, color: "#34d399" }}>🧾 Iba pang bayarin</p>
-                <p style={{ fontSize: 10, color: "rgba(220,245,230,0.4)", marginTop: 3 }}>May default mula sa worksheet ng opisina — palitan kung kailangan. Ang 0 ay hindi lalabas sa breakdown.</p>
+                <p style={{ fontSize: 10, color: "rgba(222,234,246,0.4)", marginTop: 3 }}>May default mula sa worksheet ng opisina — palitan kung kailangan. Ang 0 ay hindi lalabas sa breakdown.</p>
               </div>
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
                 <div>
@@ -667,7 +667,7 @@ export default function BIRCalculatorPage({ isAdmin = false }) {
                   <input value={processingFee} onChange={e => setProcessingFee(e.target.value)} placeholder="0.00" inputMode="decimal" style={inputStyle} />
                 </div>
                 <div style={{ display: "flex", alignItems: "flex-end" }}>
-                  <p style={{ fontSize: 11, color: "rgba(220,245,230,0.6)" }}>
+                  <p style={{ fontSize: 11, color: "rgba(222,234,246,0.6)" }}>
                     Kabuuan: <strong style={{ color: "#34d399" }}>{peso(totalService)}</strong>
                   </p>
                 </div>
@@ -693,23 +693,23 @@ export default function BIRCalculatorPage({ isAdmin = false }) {
 
           <div style={{ background: "rgba(96,165,250,0.1)", border: "1px solid rgba(96,165,250,0.3)", borderRadius: 14, padding: 16, marginBottom: 16 }}>
             <p style={{ fontSize: 10, fontWeight: 700, letterSpacing: "0.1em", color: "#60a5fa", marginBottom: 4 }}>TAX BASE (HIGHEST)</p>
-            <p style={{ fontSize: 28, fontWeight: 800, color: "#e8f5ee" }}>{peso(taxBase)}</p>
-            <p style={{ fontSize: 11, color: "rgba(220,245,230,0.5)", marginTop: 4 }}>Pinakamataas sa Selling Price, Zonal Value, at FMV</p>
+            <p style={{ fontSize: 28, fontWeight: 800, color: "#eaf1f8" }}>{peso(taxBase)}</p>
+            <p style={{ fontSize: 11, color: "rgba(222,234,246,0.5)", marginTop: 4 }}>Pinakamataas sa Selling Price, Zonal Value, at FMV</p>
           </div>
 
           <div style={{ display: "flex", flexDirection: "column", gap: 8, marginBottom: 16 }}>
             {breakdown.map((b, i) => (
               <div key={i} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, background: "rgba(0,0,0,0.18)", borderRadius: 12, padding: "12px 14px" }}>
                 <div style={{ minWidth: 0 }}>
-                  <p style={{ fontSize: 13, fontWeight: 700, color: "#e8f5ee" }}>{b.label}</p>
-                  <p style={{ fontSize: 10, color: "rgba(220,245,230,0.45)" }}>{b.who} · {b.note}</p>
+                  <p style={{ fontSize: 13, fontWeight: 700, color: "#eaf1f8" }}>{b.label}</p>
+                  <p style={{ fontSize: 10, color: "rgba(222,234,246,0.45)" }}>{b.who} · {b.note}</p>
                 </div>
                 <p style={{ fontSize: 14, fontWeight: 800, color: "#34d399", flexShrink: 0 }}>{peso(b.amt)}</p>
               </div>
             ))}
           </div>
 
-          <div style={{ display: "flex", flexDirection: "column", gap: 6, fontSize: 12, color: "rgba(220,245,230,0.7)", marginBottom: 16 }}>
+          <div style={{ display: "flex", flexDirection: "column", gap: 6, fontSize: 12, color: "rgba(222,234,246,0.7)", marginBottom: 16 }}>
             <div style={{ display: "flex", justifyContent: "space-between" }}><span>Total BIR</span><strong>{peso(totalBIR)}</strong></div>
             <div style={{ display: "flex", justifyContent: "space-between" }}><span>Total LGU (Transfer Tax)</span><strong>{peso(totalLGU)}</strong></div>
             <div style={{ display: "flex", justifyContent: "space-between" }}><span>Registry of Deeds</span><strong>{peso(totalReg)}</strong></div>
@@ -724,10 +724,10 @@ export default function BIRCalculatorPage({ isAdmin = false }) {
           {isOrdinary && bookVal > 0 && (
             <div style={{ background: "rgba(167,139,250,0.1)", border: "1px solid rgba(167,139,250,0.3)", borderRadius: 14, padding: 16, marginTop: 16 }}>
               <p style={{ fontSize: 11, fontWeight: 800, color: "#a78bfa", marginBottom: 8 }}>📈 Income tax sa tubo — HINDI kasama sa itaas</p>
-              <div style={{ display: "flex", flexDirection: "column", gap: 5, fontSize: 12, color: "rgba(220,245,230,0.75)" }}>
+              <div style={{ display: "flex", flexDirection: "column", gap: 5, fontSize: 12, color: "rgba(222,234,246,0.75)" }}>
                 <div style={{ display: "flex", justifyContent: "space-between" }}><span>Tax base</span><strong>{peso(taxBase)}</strong></div>
                 <div style={{ display: "flex", justifyContent: "space-between" }}><span>Book value</span><strong>− {peso(bookVal)}</strong></div>
-                <div style={{ display: "flex", justifyContent: "space-between" }}><span>Tubo</span><strong style={{ color: "#e8f5ee" }}>{peso(gain)}</strong></div>
+                <div style={{ display: "flex", justifyContent: "space-between" }}><span>Tubo</span><strong style={{ color: "#eaf1f8" }}>{peso(gain)}</strong></div>
                 <div style={{ display: "flex", justifyContent: "space-between" }}><span>Income tax ({rcitRate}%)</span><strong>{peso(incomeTax)}</strong></div>
                 <div style={{ display: "flex", justifyContent: "space-between" }}><span>Bawas: CWT na naibayad</span><strong>− {peso(cwt)}</strong></div>
                 <div style={{ display: "flex", justifyContent: "space-between", borderTop: "1px solid rgba(167,139,250,0.25)", paddingTop: 6, marginTop: 2 }}>

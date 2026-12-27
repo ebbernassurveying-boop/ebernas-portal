@@ -6,7 +6,7 @@ const SUPER_ADMIN = "e.b.bernassurveying@gmail.com";
 function roleLabel(e) {
   if (e.email === SUPER_ADMIN) return { label: "👑 Super Admin", color: "#fbbf24" };
   if (e.role === "admin") return { label: "🛡️ Admin", color: "#60a5fa" };
-  return { label: "👤 Employee", color: "rgba(220,245,230,0.4)" };
+  return { label: "👤 Employee", color: "rgba(222,234,246,0.4)" };
 }
 
 /**
@@ -22,7 +22,7 @@ export default function EmployeeList({ pending, approved, isSuperAdmin, onApprov
           ⏳ Pending Approval ({pending.length})
         </p>
         {pending.length === 0 ? (
-          <p style={{ fontSize: 13, color: "rgba(220,245,230,0.3)", padding: "12px 0" }}>
+          <p style={{ fontSize: 13, color: "rgba(222,234,246,0.3)", padding: "12px 0" }}>
             No pending registrations.
           </p>
         ) : (
@@ -61,7 +61,7 @@ export default function EmployeeList({ pending, approved, isSuperAdmin, onApprov
           ✅ Approved Employees ({approved.length})
         </p>
         {approved.length === 0 ? (
-          <p style={{ fontSize: 13, color: "rgba(220,245,230,0.3)", padding: "12px 0" }}>
+          <p style={{ fontSize: 13, color: "rgba(222,234,246,0.3)", padding: "12px 0" }}>
             No approved employees yet.
           </p>
         ) : (

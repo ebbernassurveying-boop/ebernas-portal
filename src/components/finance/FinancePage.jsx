@@ -68,16 +68,16 @@ function Card({ children, style = {} }) {
 function SectionTitle({ eyebrow, title }) {
   return (
     <div style={{ marginBottom: 16 }}>
-      {eyebrow && <p style={{ fontSize: 10, fontWeight: 700, letterSpacing: "0.2em", textTransform: "uppercase", color: "rgba(220,245,230,0.4)", marginBottom: 4 }}>{eyebrow}</p>}
-      <h3 style={{ fontSize: 16, fontWeight: 800, color: "#e8f5ee" }}>{title}</h3>
+      {eyebrow && <p style={{ fontSize: 10, fontWeight: 700, letterSpacing: "0.2em", textTransform: "uppercase", color: "rgba(222,234,246,0.4)", marginBottom: 4 }}>{eyebrow}</p>}
+      <h3 style={{ fontSize: 16, fontWeight: 800, color: "#eaf1f8" }}>{title}</h3>
     </div>
   );
 }
 
-const inputSt = { background: "rgba(0,0,0,0.2)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 10, padding: "8px 12px", fontSize: 13, color: "#e8f5ee", fontFamily: "inherit", outline: "none", width: "100%", boxSizing: "border-box" };
-const selectSt = { ...inputSt, background: "#0f2318", color: "#e8f5ee" };
-const btnPrimary = { background: "#fff", color: "#0a1a13", border: "none", borderRadius: 12, padding: "9px 18px", fontSize: 13, fontWeight: 700, cursor: "pointer", fontFamily: "inherit" };
-const btnOutline = { background: "transparent", color: "rgba(220,245,230,0.6)", border: "1px solid rgba(255,255,255,0.12)", borderRadius: 12, padding: "9px 18px", fontSize: 13, fontWeight: 700, cursor: "pointer", fontFamily: "inherit" };
+const inputSt = { background: "rgba(0,0,0,0.2)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 10, padding: "8px 12px", fontSize: 13, color: "#eaf1f8", fontFamily: "inherit", outline: "none", width: "100%", boxSizing: "border-box" };
+const selectSt = { ...inputSt, background: "#14273a", color: "#eaf1f8" };
+const btnPrimary = { background: "#fff", color: "#0c1a29", border: "none", borderRadius: 12, padding: "9px 18px", fontSize: 13, fontWeight: 700, cursor: "pointer", fontFamily: "inherit" };
+const btnOutline = { background: "transparent", color: "rgba(222,234,246,0.6)", border: "1px solid rgba(255,255,255,0.12)", borderRadius: 12, padding: "9px 18px", fontSize: 13, fontWeight: 700, cursor: "pointer", fontFamily: "inherit" };
 const btnDanger = { background: "rgba(251,113,133,0.12)", color: "#fb7185", border: "1px solid rgba(251,113,133,0.25)", borderRadius: 10, padding: "5px 10px", fontSize: 11, fontWeight: 700, cursor: "pointer", fontFamily: "inherit" };
 
 // ── TABS ──────────────────────────────────────────────────────────────────────
@@ -109,12 +109,12 @@ export default function FinancePage({ isAdmin, currentUser, globalEmployees = []
   const employees = globalEmployees.filter(e => e.approved);
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 20, fontFamily: "'Sora', sans-serif", color: "#e8f5ee" }}>
+    <div style={{ display: "flex", flexDirection: "column", gap: 20, fontFamily: "'Sora', sans-serif", color: "#eaf1f8" }}>
       {/* Tab Bar */}
       <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
         {TABS.map(t => (
           <button key={t.id} onClick={() => setTab(t.id)}
-            style={{ ...btnOutline, background: tab === t.id ? "#fff" : "transparent", color: tab === t.id ? "#0a1a13" : "rgba(220,245,230,0.6)", fontSize: 12, padding: "8px 14px" }}>
+            style={{ ...btnOutline, background: tab === t.id ? "#fff" : "transparent", color: tab === t.id ? "#0c1a29" : "rgba(222,234,246,0.6)", fontSize: 12, padding: "8px 14px" }}>
             {t.label}
           </button>
         ))}
@@ -180,7 +180,7 @@ function OverviewTab({ income, attendance, payroll, expenses, employees }) {
       <div style={{ display: "flex", gap: 6 }}>
         {[["week", "This Week"], ["month", "This Month"], ["all", "All Time"]].map(([id, label]) => (
           <button key={id} onClick={() => setPeriod(id)}
-            style={{ ...btnOutline, background: period === id ? "#fff" : "transparent", color: period === id ? "#0a1a13" : "rgba(220,245,230,0.6)", fontSize: 11, padding: "6px 12px" }}>
+            style={{ ...btnOutline, background: period === id ? "#fff" : "transparent", color: period === id ? "#0c1a29" : "rgba(222,234,246,0.6)", fontSize: 11, padding: "6px 12px" }}>
             {label}
           </button>
         ))}
@@ -192,7 +192,7 @@ function OverviewTab({ income, attendance, payroll, expenses, employees }) {
           <Card key={s.label}>
             <p style={{ fontSize: 20 }}>{s.icon}</p>
             <p style={{ fontSize: 20, fontWeight: 800, color: s.color, marginTop: 6 }}>{s.value}</p>
-            <p style={{ fontSize: 11, color: "rgba(220,245,230,0.5)", marginTop: 2 }}>{s.label}</p>
+            <p style={{ fontSize: 11, color: "rgba(222,234,246,0.5)", marginTop: 2 }}>{s.label}</p>
           </Card>
         ))}
       </div>
@@ -201,7 +201,7 @@ function OverviewTab({ income, attendance, payroll, expenses, employees }) {
       <Card>
         <SectionTitle eyebrow="Profit & Loss" title="📊 Income vs Expenses" />
         {totalIncome === 0 && totalDeductions === 0 ? (
-          <p style={{ fontSize: 13, color: "rgba(220,245,230,0.3)", textAlign: "center", padding: "20px 0" }}>Wala pang data sa period na ito.</p>
+          <p style={{ fontSize: 13, color: "rgba(222,234,246,0.3)", textAlign: "center", padding: "20px 0" }}>Wala pang data sa period na ito.</p>
         ) : (
           <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
             {[
@@ -280,28 +280,28 @@ function IncomeTab({ income, schedules, isAdmin }) {
             <p style={{ fontSize: 11, fontWeight: 700, color: "#34d399", letterSpacing: "0.15em", textTransform: "uppercase", marginBottom: 12 }}>New Income Entry</p>
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
               <div>
-                <p style={{ fontSize: 10, color: "rgba(220,245,230,0.4)", marginBottom: 4 }}>From Schedule (Done)</p>
+                <p style={{ fontSize: 10, color: "rgba(222,234,246,0.4)", marginBottom: 4 }}>From Schedule (Done)</p>
                 <select value={form.scheduleId} onChange={e => handleSchedulePick(e.target.value)} style={selectSt}>
                   <option value="">-- Piliin ang schedule (optional) --</option>
                   {doneSchedules.map(s => (
-                    <option key={s.id} value={s.id} style={{background:'#0f2318',color:'#e8f5ee'}}>{s.lotNo || s.title} — {s.client} ({s.date})</option>
+                    <option key={s.id} value={s.id} style={{background:'#14273a',color:'#eaf1f8'}}>{s.lotNo || s.title} — {s.client} ({s.date})</option>
                   ))}
                 </select>
               </div>
               <div>
-                <p style={{ fontSize: 10, color: "rgba(220,245,230,0.4)", marginBottom: 4 }}>Client</p>
+                <p style={{ fontSize: 10, color: "rgba(222,234,246,0.4)", marginBottom: 4 }}>Client</p>
                 <input value={form.client} onChange={e => setForm(p => ({ ...p, client: e.target.value }))} placeholder="Client name" style={inputSt} />
               </div>
               <div style={{ gridColumn: "1 / -1" }}>
-                <p style={{ fontSize: 10, color: "rgba(220,245,230,0.4)", marginBottom: 4 }}>Description</p>
+                <p style={{ fontSize: 10, color: "rgba(222,234,246,0.4)", marginBottom: 4 }}>Description</p>
                 <input value={form.description} onChange={e => setForm(p => ({ ...p, description: e.target.value }))} placeholder="e.g. Relocation Survey - Lot 1234" style={inputSt} />
               </div>
               <div>
-                <p style={{ fontSize: 10, color: "rgba(220,245,230,0.4)", marginBottom: 4 }}>Amount (₱) *</p>
+                <p style={{ fontSize: 10, color: "rgba(222,234,246,0.4)", marginBottom: 4 }}>Amount (₱) *</p>
                 <input type="number" value={form.amount} onChange={e => setForm(p => ({ ...p, amount: e.target.value }))} placeholder="0.00" style={inputSt} />
               </div>
               <div>
-                <p style={{ fontSize: 10, color: "rgba(220,245,230,0.4)", marginBottom: 4 }}>Date *</p>
+                <p style={{ fontSize: 10, color: "rgba(222,234,246,0.4)", marginBottom: 4 }}>Date *</p>
                 <input type="date" value={form.date} onChange={e => setForm(p => ({ ...p, date: e.target.value }))} style={inputSt} />
               </div>
             </div>
@@ -320,14 +320,14 @@ function IncomeTab({ income, schedules, isAdmin }) {
 
         {/* List */}
         {filtered.length === 0 ? (
-          <p style={{ fontSize: 13, color: "rgba(220,245,230,0.3)", textAlign: "center", padding: "20px 0" }}>Wala pang income records ngayong buwan.</p>
+          <p style={{ fontSize: 13, color: "rgba(222,234,246,0.3)", textAlign: "center", padding: "20px 0" }}>Wala pang income records ngayong buwan.</p>
         ) : (
           <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
             {filtered.map(inc => (
               <div key={inc.id} style={{ display: "flex", alignItems: "center", gap: 12, padding: "12px 14px", borderRadius: 14, border: "1px solid rgba(52,211,153,0.15)", background: "rgba(52,211,153,0.04)" }}>
                 <div style={{ flex: 1 }}>
                   <p style={{ fontSize: 13, fontWeight: 700 }}>{inc.client || "—"}</p>
-                  <p style={{ fontSize: 11, color: "rgba(220,245,230,0.5)", marginTop: 2 }}>{inc.description} · 📅 {fmtDate(inc.date)}</p>
+                  <p style={{ fontSize: 11, color: "rgba(222,234,246,0.5)", marginTop: 2 }}>{inc.description} · 📅 {fmtDate(inc.date)}</p>
                 </div>
                 <p style={{ fontSize: 15, fontWeight: 800, color: "#34d399" }}>{fmtPeso(inc.amount)}</p>
                 {isAdmin && <button onClick={() => handleDelete(inc.id)} style={btnDanger}>🗑</button>}
@@ -399,20 +399,20 @@ function AttendanceTab({ attendance, employees, isAdmin, currentUser }) {
       )}
 
       {employees.length === 0 ? (
-        <p style={{ fontSize: 13, color: "rgba(220,245,230,0.3)", textAlign: "center", padding: "20px 0" }}>Walang employees.</p>
+        <p style={{ fontSize: 13, color: "rgba(222,234,246,0.3)", textAlign: "center", padding: "20px 0" }}>Walang employees.</p>
       ) : (
         <div style={{ overflowX: "auto" }}>
           <table style={{ width: "100%", borderCollapse: "separate", borderSpacing: "0 6px" }}>
             <thead>
               <tr>
-                <th style={{ fontSize: 11, color: "rgba(220,245,230,0.4)", fontWeight: 700, textAlign: "left", padding: "0 8px 8px 0", minWidth: 120 }}>Employee</th>
+                <th style={{ fontSize: 11, color: "rgba(222,234,246,0.4)", fontWeight: 700, textAlign: "left", padding: "0 8px 8px 0", minWidth: 120 }}>Employee</th>
                 {weekDays.map((d, i) => (
-                  <th key={d} style={{ fontSize: 10, color: d === today ? "#34d399" : "rgba(220,245,230,0.4)", fontWeight: 700, textAlign: "center", padding: "0 4px 8px", minWidth: 44 }}>
+                  <th key={d} style={{ fontSize: 10, color: d === today ? "#34d399" : "rgba(222,234,246,0.4)", fontWeight: 700, textAlign: "center", padding: "0 4px 8px", minWidth: 44 }}>
                     {DAY_LABELS[i]}<br />
                     <span style={{ fontSize: 9, fontWeight: 400 }}>{d.slice(5)}</span>
                   </th>
                 ))}
-                <th style={{ fontSize: 11, color: "rgba(220,245,230,0.4)", fontWeight: 700, textAlign: "center", padding: "0 0 8px 8px" }}>Days</th>
+                <th style={{ fontSize: 11, color: "rgba(222,234,246,0.4)", fontWeight: 700, textAlign: "center", padding: "0 0 8px 8px" }}>Days</th>
               </tr>
             </thead>
             <tbody>
@@ -423,14 +423,14 @@ function AttendanceTab({ attendance, employees, isAdmin, currentUser }) {
                   <tr key={empId}>
                     <td style={{ padding: "6px 8px 6px 0" }}>
                       <p style={{ fontSize: 13, fontWeight: 700 }}>{emp.name || emp.displayName}</p>
-                      <p style={{ fontSize: 10, color: "rgba(220,245,230,0.4)" }}>{emp.position || "Employee"}</p>
+                      <p style={{ fontSize: 10, color: "rgba(222,234,246,0.4)" }}>{emp.position || "Employee"}</p>
                     </td>
                     {weekDays.map((d) => {
                       const att = getAttendance(empId, d);
                       const isPresent = att?.present;
                       const isHalf = att?.present && att?.half;
                       const bg = isHalf ? "rgba(251,191,36,0.2)" : isPresent ? "rgba(52,211,153,0.2)" : "rgba(255,255,255,0.05)";
-                      const fg = isHalf ? "#fbbf24" : isPresent ? "#34d399" : "rgba(220,245,230,0.2)";
+                      const fg = isHalf ? "#fbbf24" : isPresent ? "#34d399" : "rgba(222,234,246,0.2)";
                       const mark = isHalf ? "◑" : isPresent ? "✓" : "·";
                       return (
                         <td key={d} style={{ textAlign: "center", padding: "6px 4px" }}>
@@ -450,7 +450,7 @@ function AttendanceTab({ attendance, employees, isAdmin, currentUser }) {
                                 style={{
                                   width: 18, height: 32, borderRadius: 6, border: "none", cursor: "pointer", fontFamily: "inherit", fontSize: 10, fontWeight: 800, transition: "all 0.15s",
                                   background: isHalf ? "rgba(251,191,36,0.25)" : "rgba(255,255,255,0.05)",
-                                  color: isHalf ? "#fbbf24" : "rgba(220,245,230,0.35)",
+                                  color: isHalf ? "#fbbf24" : "rgba(222,234,246,0.35)",
                                 }}>
                                 H
                               </button>
@@ -460,7 +460,7 @@ function AttendanceTab({ attendance, employees, isAdmin, currentUser }) {
                       );
                     })}
                     <td style={{ textAlign: "center", padding: "6px 0 6px 8px" }}>
-                      <span style={{ fontSize: 13, fontWeight: 800, color: days > 0 ? "#34d399" : "rgba(220,245,230,0.3)" }}>{Number(days.toFixed(1))}</span>
+                      <span style={{ fontSize: 13, fontWeight: 800, color: days > 0 ? "#34d399" : "rgba(222,234,246,0.3)" }}>{Number(days.toFixed(1))}</span>
                     </td>
                   </tr>
                 );
@@ -469,8 +469,8 @@ function AttendanceTab({ attendance, employees, isAdmin, currentUser }) {
           </table>
         </div>
       )}
-      <p style={{ fontSize: 11, color: "rgba(220,245,230,0.3)", marginTop: 12 }}>✓ = Present · ◑ = Half Day (0.5) · Linggo: Sabado → Biyernes (Biyernes = pasahod)</p>
-      {isAdmin && <p style={{ fontSize: 11, color: "rgba(220,245,230,0.3)", marginTop: 4 }}>💡 I-click ang box = Present/Absent · Pindutin ang maliit na "H" = Half Day</p>}
+      <p style={{ fontSize: 11, color: "rgba(222,234,246,0.3)", marginTop: 12 }}>✓ = Present · ◑ = Half Day (0.5) · Linggo: Sabado → Biyernes (Biyernes = pasahod)</p>
+      {isAdmin && <p style={{ fontSize: 11, color: "rgba(222,234,246,0.3)", marginTop: 4 }}>💡 I-click ang box = Present/Absent · Pindutin ang maliit na "H" = Half Day</p>}
     </Card>
   );
 }
@@ -542,12 +542,12 @@ function PayrollTab({ payroll, attendance, employees, isAdmin }) {
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
                 <div style={{ flex: 1 }}>
                   <p style={{ fontSize: 14, fontWeight: 700 }}>{emp.name || emp.displayName}</p>
-                  <p style={{ fontSize: 11, color: "rgba(220,245,230,0.45)", marginTop: 2 }}>{emp.position || "Employee"}</p>
+                  <p style={{ fontSize: 11, color: "rgba(222,234,246,0.45)", marginTop: 2 }}>{emp.position || "Employee"}</p>
                 </div>
                 <div style={{ display: "flex", gap: 16, alignItems: "center", flexWrap: "wrap" }}>
                   {/* Daily Rate */}
                   <div style={{ textAlign: "center" }}>
-                    <p style={{ fontSize: 9, color: "rgba(220,245,230,0.4)", marginBottom: 3 }}>DAILY RATE</p>
+                    <p style={{ fontSize: 9, color: "rgba(222,234,246,0.4)", marginBottom: 3 }}>DAILY RATE</p>
                     {isEditing && isAdmin ? (
                       <div style={{ display: "flex", gap: 6 }}>
                         <input type="number" value={rateInput} onChange={e => setRateInput(e.target.value)}
@@ -564,13 +564,13 @@ function PayrollTab({ payroll, attendance, employees, isAdmin }) {
                   </div>
                   {/* Days */}
                   <div style={{ textAlign: "center" }}>
-                    <p style={{ fontSize: 9, color: "rgba(220,245,230,0.4)", marginBottom: 3 }}>DAYS</p>
+                    <p style={{ fontSize: 9, color: "rgba(222,234,246,0.4)", marginBottom: 3 }}>DAYS</p>
                     <p style={{ fontSize: 20, fontWeight: 800, color: "#60a5fa" }}>{Number(days.toFixed(1))}</p>
                   </div>
                   {/* Total */}
                   <div style={{ textAlign: "center" }}>
-                    <p style={{ fontSize: 9, color: "rgba(220,245,230,0.4)", marginBottom: 3 }}>TOTAL SAHOD</p>
-                    <p style={{ fontSize: 16, fontWeight: 800, color: total > 0 ? "#34d399" : "rgba(220,245,230,0.3)" }}>{fmtPeso(total)}</p>
+                    <p style={{ fontSize: 9, color: "rgba(222,234,246,0.4)", marginBottom: 3 }}>TOTAL SAHOD</p>
+                    <p style={{ fontSize: 16, fontWeight: 800, color: total > 0 ? "#34d399" : "rgba(222,234,246,0.3)" }}>{fmtPeso(total)}</p>
                   </div>
                 </div>
               </div>
@@ -634,21 +634,21 @@ function ExpensesTab({ expenses, isAdmin, currentUser }) {
             <p style={{ fontSize: 11, fontWeight: 700, color: "#fb7185", letterSpacing: "0.15em", textTransform: "uppercase", marginBottom: 12 }}>New Expense</p>
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
               <div>
-                <p style={{ fontSize: 10, color: "rgba(220,245,230,0.4)", marginBottom: 4 }}>Category *</p>
+                <p style={{ fontSize: 10, color: "rgba(222,234,246,0.4)", marginBottom: 4 }}>Category *</p>
                 <select value={form.category} onChange={e => setForm(p => ({ ...p, category: e.target.value }))} style={selectSt}>
-                  {CATEGORIES.map(c => <option key={c} style={{background:'#0f2318',color:'#e8f5ee'}}>{c}</option>)}
+                  {CATEGORIES.map(c => <option key={c} style={{background:'#14273a',color:'#eaf1f8'}}>{c}</option>)}
                 </select>
               </div>
               <div>
-                <p style={{ fontSize: 10, color: "rgba(220,245,230,0.4)", marginBottom: 4 }}>Amount (₱) *</p>
+                <p style={{ fontSize: 10, color: "rgba(222,234,246,0.4)", marginBottom: 4 }}>Amount (₱) *</p>
                 <input type="number" value={form.amount} onChange={e => setForm(p => ({ ...p, amount: e.target.value }))} placeholder="0.00" style={inputSt} />
               </div>
               <div>
-                <p style={{ fontSize: 10, color: "rgba(220,245,230,0.4)", marginBottom: 4 }}>Description</p>
+                <p style={{ fontSize: 10, color: "rgba(222,234,246,0.4)", marginBottom: 4 }}>Description</p>
                 <input value={form.description} onChange={e => setForm(p => ({ ...p, description: e.target.value }))} placeholder="e.g. Diesel - 10L" style={inputSt} />
               </div>
               <div>
-                <p style={{ fontSize: 10, color: "rgba(220,245,230,0.4)", marginBottom: 4 }}>Date *</p>
+                <p style={{ fontSize: 10, color: "rgba(222,234,246,0.4)", marginBottom: 4 }}>Date *</p>
                 <input type="date" value={form.date} onChange={e => setForm(p => ({ ...p, date: e.target.value }))} style={inputSt} />
               </div>
             </div>
@@ -678,14 +678,14 @@ function ExpensesTab({ expenses, isAdmin, currentUser }) {
 
         {/* List */}
         {filtered.length === 0 ? (
-          <p style={{ fontSize: 13, color: "rgba(220,245,230,0.3)", textAlign: "center", padding: "20px 0" }}>Wala pang expenses ngayong buwan.</p>
+          <p style={{ fontSize: 13, color: "rgba(222,234,246,0.3)", textAlign: "center", padding: "20px 0" }}>Wala pang expenses ngayong buwan.</p>
         ) : (
           <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
             {filtered.map(exp => (
               <div key={exp.id} style={{ display: "flex", alignItems: "center", gap: 12, padding: "10px 14px", borderRadius: 12, border: "1px solid rgba(255,255,255,0.07)", background: "rgba(0,0,0,0.08)" }}>
                 <div style={{ flex: 1 }}>
                   <p style={{ fontSize: 12, fontWeight: 700 }}>{exp.category} {exp.description ? `— ${exp.description}` : ""}</p>
-                  <p style={{ fontSize: 10, color: "rgba(220,245,230,0.4)", marginTop: 1 }}>📅 {fmtDate(exp.date)} · 👤 {exp.addedBy || "—"}</p>
+                  <p style={{ fontSize: 10, color: "rgba(222,234,246,0.4)", marginTop: 1 }}>📅 {fmtDate(exp.date)} · 👤 {exp.addedBy || "—"}</p>
                 </div>
                 <p style={{ fontSize: 14, fontWeight: 800, color: "#fb7185" }}>{fmtPeso(exp.amount)}</p>
                 <button onClick={() => handleDelete(exp.id)} style={btnDanger}>🗑</button>

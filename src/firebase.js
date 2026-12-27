@@ -4,7 +4,9 @@ import {
   persistentLocalCache,
   persistentMultipleTabManager,
   collection, doc, setDoc, getDocs, getDoc, updateDoc, deleteDoc, onSnapshot,
+  query, where, orderBy, limit,
 } from "firebase/firestore";
+import { describeCaseChanges } from "./lib/activity";
 import { getStorage, ref, uploadBytesResumable, getDownloadURL, deleteObject, listAll } from "firebase/storage";
 
 const firebaseConfig = {
@@ -71,15 +73,52 @@ export async function getProfile(email) {
   const snap = await getDoc(doc(db, "profiles", key));
   return snap.exists() ? snap.data() : null;
 }
+// ACTIVITY LOG — sino ang gumawa ng ano, kailan, at saan
+// Ang App ang nagsasabi kung sino ang naka-login (setActivityActor).
+let actor = { email: "", name: "" };
+let knownCases = {};        // huling alam na laman ng bawat case
+let knownReady = false;     // false hangga't hindi pa dumarating ang listahan
+export function setActivityActor(user) {
+  actor = { email: user?.email || "", name: user?.displayName || user?.name || user?.email || "" };
+}
+export function logActivity(caseKey, changes, { source = "portal", byName } = {}) {
+  if (!changes.length) return;
+  // Hindi hinihintay at hindi pinipigilan ang save kahit pumalya ang log
+  setDoc(doc(collection(db, "activity")), {
+    at: Date.now(), caseKey, source, changes: changes.slice(0, 20),
+    byName: byName === undefined ? actor.name : byName,
+    byEmail: byName === undefined ? actor.email : "",
+  }).catch((e) => console.warn("activity log:", e?.message || e));
+}
+export function listenActivity(since, max, callback, onError) {
+  const q = query(collection(db, "activity"), where("at", ">=", since), orderBy("at", "desc"), limit(max));
+  return onSnapshot(q, (snap) => callback(snap.docs.map((d) => ({ ...d.data(), id: d.id }))), onError);
+}
+
 // CASES
-export async function saveCase(clientName, caseData) {
-  await setDoc(doc(db, "cases", clientName), caseData);
+// log: { source, byName, changes } — opsyonal; kapag wala, ang naka-login sa portal ang itatala.
+export async function saveCase(clientName, caseData, log = {}) {
+  const before = knownCases[clientName];
+  const changes = log.changes || (!before && !knownReady ? ["Na-edit"] : describeCaseChanges(before, caseData));
+  knownCases = { ...knownCases, [clientName]: caseData };   // para hindi doble kapag 2x na-save ang parehong edit
+  const saving = setDoc(doc(db, "cases", clientName), caseData);
+  logActivity(clientName, changes, log);
+  await saving;
 }
 export function listenCases(callback) {
-  return onSnapshot(collection(db, "cases"), snap => {
+  // includeMetadataChanges: para malaman kung kailan "galing na sa server" ang
+  // listahan kahit walang nagbagong case. Nilalaktawan ang ibang metadata-only.
+  let lastFromCache = null;
+  return onSnapshot(collection(db, "cases"), { includeMetadataChanges: true }, snap => {
+    const fromCache = snap.metadata.fromCache;
+    if (lastFromCache !== null && fromCache === lastFromCache && snap.docChanges().length === 0) return;
+    lastFromCache = fromCache;
     const result = {};
     snap.docs.forEach(d => { result[d.id] = d.data(); });
-    callback(result);
+    knownCases = result;
+    if (!fromCache) knownReady = true;
+    // Ika-2 argumento: true kung galing na sa server (hindi lang sa cache ng device)
+    callback(result, !snap.metadata.fromCache);
   });
 }
 
@@ -138,4 +177,5 @@ export async function listClientFiles(clientName) {
 // Delete a case from Firestore
 export async function deleteCase(clientName) {
   await deleteDoc(doc(db, "cases", clientName));
+  logActivity(clientName, ["Binura ang case"]);
 }

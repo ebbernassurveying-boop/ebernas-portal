@@ -8,6 +8,8 @@
 // Walang import dito galing sa App.js — kaya walang circular dependency.
 // ─────────────────────────────────────────────────────────────────────────────
 
+import { remarkKind } from "./denrMonitor";
+
 // ── APPROVAL TRACKER STEPS ───────────────────────────────────────────────────
 export const APPROVAL_STEPS = {
   "relocation": [
@@ -121,9 +123,12 @@ export const getCaseStatus = (data) => {
   // "Pending" kung may pending flag na naghihintay pa SA IYO na aksyunan:
   // RO status = Pending/For Compliance/For Resubmission, O may pendingReason.
   // Pero kung "Resubmitted" na (naghihintay na sa Region) → "On Process".
+  // Pareho ang basa sa DENR Monitoring — kasama ang raw na status galing Excel
+  // (hal. "FOR COMPLIANCE", "RETURNED - LACKING DOCS").
   const monitoring = steps.monitoring || {};
-  if (monitoring.approvalRemarks === "Resubmitted") return "process";
-  const pendingRemark = ["Pending", "For Compliance", "For Resubmission"].includes(monitoring.approvalRemarks);
+  const kind = remarkKind(monitoring.approvalRemarks);
+  if (kind === "resubmitted") return "process";
+  const pendingRemark = kind === "action";
   const hasPendingReason = Object.values(steps).some(s => s && typeof s.pendingReason === "string" && s.pendingReason.trim());
   return (pendingRemark || hasPendingReason) ? "pending" : "process";
 };

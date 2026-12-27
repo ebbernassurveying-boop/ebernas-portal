@@ -29,6 +29,7 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(req.url);
   if (isFirebaseOrGoogle(url.href)) return; // hayaan sa network / Firestore cache
+  if (url.pathname.endsWith('/asset-manifest.json')) return; // tsine-check dito kung may bagong update — laging sariwa
 
   // Navigation (pagbukas ng page): network-first, fallback sa naka-cache na shell
   if (req.mode === 'navigate') {
