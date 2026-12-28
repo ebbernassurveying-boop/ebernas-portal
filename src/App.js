@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect, useMemo } from "react";
+import React, { useState, useRef, useEffect, useMemo, useCallback } from "react";
 import { db, setActivityActor, listenSchedules, saveSchedule, deleteScheduleDB, saveEmployeeDB, listenEmployees, listenCases, saveCase, deleteCase, uploadClientFile, deleteClientFile, saveProfile, getProfile } from "./firebase";
 import { collection, onSnapshot, doc, setDoc } from "firebase/firestore";
 import EmployeeManager from "./components/employees/EmployeeManager";
@@ -26,6 +26,8 @@ import SchedAlarm from "./components/chat/SchedAlarm";
 import { schedText, schedChanged, dueReminders, schedCard, ALARMS } from "./lib/schedChat";
 import { denrEvents, denrUpdateText, sheetDigest } from "./lib/denrCalendar";
 import { contactsOf, isUnread, threadTitle, isMsgerApp } from "./lib/chat";
+import SettingsDialog from "./components/update/SettingsDialog";
+import { VERSION, VERSION_DATE, niceDate } from "./lib/version";
 import UpdateNotice from "./components/update/UpdateNotice";
 import LotMapPage from "./components/lotmap/LotMapPage";
 import { firestoreLotStore } from "./lib/lotStore";
@@ -4324,6 +4326,8 @@ export default function EBBernasPortal() {
   };
 
   // ── MESSENGER: mga usapan, bilang ng hindi pa nababasa, at abiso ──
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const closeSettings = useCallback(() => setSettingsOpen(false), []);
   const [threads, setThreads] = useState([]);
   const [chatError, setChatError] = useState("");
   const [chatStart, setChatStart] = useState(null);
@@ -4377,8 +4381,10 @@ export default function EBBernasPortal() {
 
   // ── HIWALAY NA MESSENGER APP (/msger): walang portal, usapan lang ──
   const alarm = !isAgent && <SchedAlarm schedules={schedules} employees={allEmployees} email={currentUser.email} isAdmin={isAdmin} groups={threads.filter((t) => t.type === "group").map((t) => t.id).join(",")} />;
+  const settings = settingsOpen && <SettingsDialog name={currentUser.displayName} onClose={closeSettings} onLogout={() => { setSettingsOpen(false); handleLogout(); }} />;
   if (isMsgerApp()) return (
     <div className="msapp">
+      {settings}
       {alarm}
       <style>{`
         .msapp { height:100vh; height:100dvh; display:flex; flex-direction:column; background:#0c1a29; color:#eaf1f8; font-family:'Sora',sans-serif; padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom); }
@@ -4391,7 +4397,7 @@ export default function EBBernasPortal() {
       <header className="msapp-top">
         <img src={logoMark} alt="" style={{ height: 32 }} />
         <p style={{ flex: 1, minWidth: 0, fontSize: 14, fontWeight: 700, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{currentUser.displayName}{!isOnline && <span style={{ color: "#fbbf24" }}> (offline)</span>}</p>
-        <button onClick={handleLogout} style={{ minHeight: 42, padding: "8px 14px", borderRadius: 12, border: "1px solid rgba(255,255,255,.16)", background: "none", color: "#eaf1f8", font: "inherit", fontSize: 13 }}>Logout</button>
+        <button onClick={() => setSettingsOpen(true)} style={{ minHeight: 42, padding: "8px 14px", borderRadius: 12, border: "1px solid rgba(255,255,255,.16)", background: "none", color: "#eaf1f8", font: "inherit", fontSize: 13 }}>Settings</button>
       </header>
       {isAgent ? <p style={{ padding: 20, fontSize: 14 }}>Messenger is for staff only.</p>
         : <Messenger user={currentUser} people={people} threads={threads} error={chatError} caseStore={caseStore} start={null} onOpenCase={null} />}
@@ -4640,6 +4646,7 @@ export default function EBBernasPortal() {
 
       <UpdateNotice />
       {alarm}
+      {settings}
       <div className="portal">
         {!isOnline && (
           <div style={{ background: "rgba(251,191,36,0.15)", borderBottom: "1px solid rgba(251,191,36,0.4)", color: "#fbbf24", textAlign: "center", padding: "8px 12px", fontSize: 12, fontWeight: 700 }}>
@@ -4654,7 +4661,7 @@ export default function EBBernasPortal() {
               <div className="brand-text">
                 <p className="brand-name">E.B. Bernas Portal</p>
                 <p className="brand-addr">No. 051, Brgy. Garrita, Bani, Pangasinan</p>
-                <p className="brand-version" style={{ fontSize: 9, color: "rgba(222,234,246,0.3)", marginTop: 1 }}>v1.1.0 — Jul 3, 2026</p>
+                <p className="brand-version" style={{ fontSize: 12, color: "rgba(222,234,246,0.7)", marginTop: 1 }}>Version {VERSION}, {niceDate(VERSION_DATE)}</p>
               </div>
             </div>
             <div className="header-actions">
@@ -4691,6 +4698,7 @@ export default function EBBernasPortal() {
                     {moreMenus.map(navButton)}
                   </details>
                 )}
+                <button className="nav-btn" onClick={() => { setSettingsOpen(true); setSidebarOpen(false); }}>⚙️ Settings</button>
               </div>
               <div className="selector-box">
                 <p className="selector-label">Search Clients</p>
