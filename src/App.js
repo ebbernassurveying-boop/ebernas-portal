@@ -16,7 +16,7 @@ import {
 import { changedCaseKeys } from "./lib/caseDiff";
 import { buildDenrSummary, denrItem, lastUpdateOf, daysAgo } from "./lib/denrMonitor";
 import { applyDenrUpdate } from "./lib/cenro";
-import { DenrContext, DenrStatusCard } from "./components/denr/DenrOffice";
+import { DenrContext, DenrStatusCard, DenrUpdateForm } from "./components/denr/DenrOffice";
 import { runSheetSync, metaRef, SYNC_EVERY_MIN } from "./lib/sheetSync";
 import logoFull from "./assets/logo-full.webp";
 import logoMark from "./assets/logo-mark.webp";
@@ -32,6 +32,8 @@ import UpdateNotice from "./components/update/UpdateNotice";
 import LotMapPage from "./components/lotmap/LotMapPage";
 import { firestoreLotStore } from "./lib/lotStore";
 import ActivityPage from "./components/activity/ActivityPage";
+import LraMonitorPage, { LraCard, SubmittalChoice } from "./components/denr/LraMonitor";
+import { applyLraUpdate, removeLra, buildLraSummary, lraUpdateText, inLra, isTitled } from "./lib/lra";
 import { DenrMonitorPage, DenrAlert, DenrPanel } from "./components/denr/DenrMonitor";
 
 // ── SMS UTILITY ──────────────────────────────────────────────────────────────
@@ -1001,11 +1003,13 @@ function MonitoringHistory({ log, onSave }) {
 function ApprovalTrackerCard({ client, data, setCaseStore, isAdmin = false }) {
   const trackerKey = resolveTrackerKey(data);
   const defaultSteps = APPROVAL_STEPS[trackerKey] || [];
+  const [editMode, setEditMode] = useState(false);
   // Gumamit ng custom steps kung na-edit; kung wala, default para sa tracker type
-  const steps = (Array.isArray(data.customSteps) && data.customSteps.length) ? data.customSteps : defaultSteps;
+  const steps = ((Array.isArray(data.customSteps) && data.customSteps.length) ? data.customSteps : defaultSteps).map((s) => (!inLra(data) || editMode ? s
+    : s.id === "submitted" ? { ...s, label: "📤 Submitted sa LRA", detail: "Naipasa na sa LRA" }
+    : s.id === "monitoring" ? { ...s, label: "🔍 Monitoring sa LRA", detail: "I-update sa Status sa LRA", hasInput: "" } : s));
   const trackerData = data?.trackerSteps || {};
   const [expandedStep, setExpandedStep] = useState(null);
-  const [editMode, setEditMode] = useState(false);
   const [draftSteps, setDraftSteps] = useState(steps);
 
   const saveCustomSteps = async (newSteps) => {
@@ -1139,7 +1143,7 @@ function ApprovalTrackerCard({ client, data, setCaseStore, isAdmin = false }) {
             </span>
           )}
           {isAdmin && (
-            <button onClick={() => { setDraftSteps(steps); setEditMode(!editMode); }}
+            <button onClick={() => { setDraftSteps(Array.isArray(data.customSteps) && data.customSteps.length ? data.customSteps : defaultSteps); setEditMode(!editMode); }}
               style={{ fontSize: 11, fontWeight: 700, padding: "7px 12px", borderRadius: 999, border: editMode ? "none" : "1px solid rgba(96,165,250,0.4)", cursor: "pointer", fontFamily: "inherit", whiteSpace: "nowrap",
                 background: editMode ? "#60a5fa" : "transparent", color: editMode ? "#0c1a29" : "#60a5fa" }}>
               {editMode ? "✖ Isara" : "✏️ Edit Steps"}
@@ -1779,7 +1783,10 @@ function DashboardPage({ client: clientProp, caseStore, setCaseStore, currentUse
 
       <div style={{ display: "flex", flexDirection: "column", gap: 22 }}>
         {currentUser?.role !== "agent" && denrCtx.onChat && <button className="btn-outline" style={{ minHeight: 42 }} onClick={() => denrCtx.onChat(client)}>💬 Usapan ng team tungkol dito</button>}
-        {isApprovalCaseType(data) && <DenrStatusCard key={client} caseKey={client} data={data} item={denrItem(client, data)} onSave={denrCtx.onUpdate} />}
+        {isTitled(data) && isApprovalCaseType(data) && !inLra(data) && !denrItem(client, data) && currentUser?.role !== "agent" && denrCtx.updateLra
+          ? <SubmittalChoice key={`sub-${client}`} caseKey={client} data={data} onLra={denrCtx.updateLra} denrForm={(done) => <DenrUpdateForm caseKey={client} onSave={denrCtx.onUpdate} onDone={done} />} />
+          : isApprovalCaseType(data) && !inLra(data) && <DenrStatusCard key={client} caseKey={client} data={data} item={denrItem(client, data)} onSave={denrCtx.onUpdate} />}
+        {currentUser?.role !== "agent" && denrCtx.updateLra && inLra(data) && <LraCard key={`lra-${client}`} caseKey={client} data={data} onUpdate={denrCtx.updateLra} onRemove={denrCtx.dropLra} />}
         <ApprovalTrackerCard client={client} data={data} setCaseStore={setCaseStore} isAdmin={isAdmin} />
         <ClientSmsCard client={client} data={data} currentUser={currentUser} />
 
@@ -2640,16 +2647,16 @@ function SchedulePage({ onOpenCase, chatGroups = [], schedules, setSchedules, ca
                 {showDenr && denrByDay.has(dayStr) && (() => { const l = denrByDay.get(dayStr), due = l.some((e) => e.due), on = denrDay === dayStr; return (
                   <button type="button" aria-pressed={on} title={l.map((e) => `${e.key}: ${e.text}`).join("\n")} onClick={(e) => { e.stopPropagation(); setDenrDay(on ? "" : dayStr); }}
                     style={{ display: "block", width: "100%", textAlign: "left", fontFamily: "inherit", fontSize: 10, fontWeight: 700, borderRadius: 4, padding: "3px 4px", cursor: "pointer", border: on ? "1px solid #fff" : "1px solid transparent", background: due ? "rgba(251,191,36,0.2)" : "rgba(56,189,248,0.16)", color: due ? "#fbbf24" : "#7dd3fc", overflow: "hidden", whiteSpace: "nowrap", textOverflow: "ellipsis" }}>
-                    DENR {l.length}</button>); })()}
+                    {l.every((e) => e.text.startsWith("LRA:")) ? "LRA" : l.some((e) => e.text.startsWith("LRA:")) ? "DENR/LRA" : "DENR"} {l.length}</button>); })()}
               </div>
             );
           })}
         </div>
         <div style={{ marginTop: 14 }}>
-          <label style={{ display: "inline-flex", gap: 8, alignItems: "center", minHeight: 40, fontSize: 13, cursor: "pointer" }}><input type="checkbox" checked={showDenr} onChange={(e) => { setShowDenr(e.target.checked); setDenrDay(""); }} style={{ width: 18, height: 18 }} />Ipakita ang DENR (CENRO at Region). Dilaw ang may kailangang gawin.</label>
+          <label style={{ display: "inline-flex", gap: 8, alignItems: "center", minHeight: 40, fontSize: 13, cursor: "pointer" }}><input type="checkbox" checked={showDenr} onChange={(e) => { setShowDenr(e.target.checked); setDenrDay(""); }} style={{ width: 18, height: 18 }} />Ipakita ang DENR at LRA. Dilaw ang may kailangang gawin.</label>
           {showDenr && (denrList.length > 0 || denrDay) && (
             <section aria-live="polite" style={{ marginTop: 6, padding: "12px 14px", borderRadius: 12, background: "rgba(0,0,0,0.18)" }}>
-              <p style={{ fontSize: 14, fontWeight: 700, marginBottom: 6 }}>{denrDay ? `DENR, ${fmtDate(denrDay)}` : "DENR na kailangang i-follow up ngayong buwan"}</p>
+              <p style={{ fontSize: 14, fontWeight: 700, marginBottom: 6 }}>{denrDay ? `DENR at LRA, ${fmtDate(denrDay)}` : "DENR at LRA na kailangang i-follow up ngayong buwan"}</p>
               {denrList.slice(0, 40).map((e) => (
                 <div key={e.id} style={{ display: "flex", gap: 10, alignItems: "center", padding: "8px 0", borderTop: "1px solid rgba(255,255,255,0.08)" }}>
                   <div style={{ flex: 1, minWidth: 0, fontSize: 13 }}><b style={{ overflowWrap: "anywhere" }}>{e.key}</b>
@@ -4280,9 +4287,18 @@ export default function EBBernasPortal() {
     const text = denrUpdateText(key, before, applyDenrUpdate(before, form));
     if (text && currentUser) sendMessage(threadFor("team"), currentUser, { text });
   };
+  const saveLra = async (key, change) => {
+    const before = caseStore[key];
+    await setCaseStore((p) => ({ ...p, [key]: change(p[key]) }));
+    const text = lraUpdateText(key, before, change(before));
+    if (text && currentUser) sendMessage(threadFor("team"), currentUser, { text });
+  };
+  const updateLra = (key, form) => saveLra(key, (d) => applyLraUpdate(d, form));
+  const dropLra = (key) => saveLra(key, removeLra);
+  const lraSummary = useMemo(() => buildLraSummary(caseStore, new Date().toLocaleDateString("en-CA")), [caseStore]);
   const denrDates = useMemo(() => denrEvents(caseStore), [caseStore]);
   const denrSummary = useMemo(() => buildDenrSummary(caseStore), [caseStore]);
-  const denrContext = useMemo(() => ({ caseStore, onUpdate: updateDenr, onChat: (key) => openChat(caseThread(key)) }), [caseStore]); // eslint-disable-line react-hooks/exhaustive-deps
+  const denrContext = useMemo(() => ({ caseStore, onUpdate: updateDenr, updateLra, dropLra, onChat: (key) => openChat(caseThread(key)) }), [caseStore]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── GOOGLE SHEET AUTO-SYNC ("ALL SUBMITTED" → portal) ──
   // Pagbukas ng portal at kada SYNC_EVERY_MIN minuto. Isa lang ang aktwal na
@@ -4444,6 +4460,7 @@ export default function EBBernasPortal() {
     { id: "profile", label: "👤 My Profile" },
   ] : [
     { id: "overview", label: "🏢 Overview" },
+    { id: "lra", label: `📜 LRA Monitoring${lraSummary.action.length ? ` (${lraSummary.action.length})` : ""}` },
     { id: "denr", label: `🏛️ DENR Monitoring${denrSummary.action.length ? ` (${denrSummary.action.length})` : ""}` },
     { id: "chat", label: `💬 Messenger${unread ? ` (${unread})` : ""}` },
     { id: "lotmap", label: "🗺️ Lot Map" },
@@ -4471,7 +4488,7 @@ export default function EBBernasPortal() {
 
   const setMenu = (m) => { setActiveMenu(m); setSidebarOpen(false); };
   // Pinasimpleng menu: ang pang-araw-araw lang ang laging nakikita; ang iba ay nasa "Iba pang tools"
-  const DAILY = ["overview", "chat", "denr", "lotmap", "activity", "schedule", "dashboard", "newcase", "forms"];
+  const DAILY = ["overview", "chat", "denr", "lra", "lotmap", "activity", "schedule", "dashboard", "newcase", "forms"];
   const mainMenus = isAgent ? menus : DAILY.map((id) => menus.find((m) => m.id === id)).filter(Boolean);
   const moreMenus = isAgent ? [] : menus.filter((m) => !DAILY.includes(m.id));
   const navButton = (m) => (
@@ -4819,6 +4836,7 @@ export default function EBBernasPortal() {
           <DenrContext.Provider value={denrContext}>
           <main className="content" ref={contentRef}>
             {activeMenu === "overview" && !isAgent && <OverviewPage caseStore={caseStore} setCaseStore={setCaseStore} schedules={schedules} currentUser={currentUser} setActiveMenu={setActiveMenu} setSelectedClient={setSelectedClient} denrSummary={denrSummary} sheetSync={sheetSync} />}
+            {activeMenu === "lra" && !isAgent && <LraMonitorPage summary={lraSummary} caseStore={caseStore} onOpenCase={openCase} onUpdate={updateLra} onRemove={dropLra} />}
             {activeMenu === "denr" && !isAgent && <DenrMonitorPage summary={denrSummary} onOpenCase={openCase} sync={sheetSync} onUpdate={updateDenr} />}
             {activeMenu === "schedule" && <SchedulePage onOpenCase={openCase} chatGroups={threads.filter((t) => t.type === "group")} schedules={schedules} setSchedules={setSchedules} caseStore={scopedCaseStore} setCaseStore={setCaseStore} setActiveMenu={setMenu} setSelectedClient={setSelectedClient} globalEmployees={allEmployeesMerged} isAgent={isAgent} currentUser={currentUser} />}
             {activeMenu === "dashboard" && <DashboardPage client={selectedClient} caseStore={scopedCaseStore} setCaseStore={setCaseStore} isAdmin={isAdmin} currentUser={currentUser} />}

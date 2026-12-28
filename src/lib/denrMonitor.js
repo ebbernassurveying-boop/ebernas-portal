@@ -62,7 +62,7 @@ const reqDays = (data) => [...(Array.isArray(data?.cenroReqs) ? data.cenroReqs :
 
 /** Petsa ng huling galaw ng kahit anong case (para sa listahan sa Overview). */
 export function lastUpdateOf(data) {
-  const steps = data?.trackerSteps || {}, dates = [parseDay(data?.dateOfSubmittal), parseDay(data?.denrAt?.since), ...reqDays(data)];
+  const steps = data?.trackerSteps || {}, dates = [parseDay(data?.dateOfSubmittal), parseDay(data?.denrAt?.since), parseDay(data?.lra?.updated), ...reqDays(data)];
   Object.values(steps).forEach((s) => { if (s && typeof s === "object") dates.push(parseDay(s.doneAt), parseDay(s.dateValue), parseDay(s.date), parseDay(s.remarksDate), parseDay(s.statusChangedAt)); });
   (Array.isArray(steps.monitoring?.monitoringLog) ? steps.monitoring.monitoringLog : []).forEach((e) => dates.push(parseDay(e?.date)));
   const u = Array.isArray(data?.updateLog) && data.updateLog[0]?.updatedAt ? new Date(data.updateLog[0].updatedAt) : null;
@@ -77,6 +77,7 @@ export function denrItem(key, data, today = new Date()) {
   const steps = data?.trackerSteps || {};
   const sub = steps.submitted || {};
   const at = whereIs(data);
+  if (data?.lra?.filed) return null;                       // nasa LRA, hindi sa DENR
   if (!sub.done && at.level !== "cenro" && !data?.denrAt) return null;
 
   const mon = steps.monitoring || {};

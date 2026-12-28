@@ -1,4 +1,6 @@
 import React, { createContext, useContext, useMemo, useState } from "react";
+import { isTitled, isUntitled } from "../../lib/lra";
+import { denrItem } from "../../lib/denrMonitor";
 import { whereIs, reqsOf, checkReqs, daysSince, shortDate } from "../../lib/cenro";
 
 /* Nasaan ang papeles (CENRO o Region) at ang fill-up ng mga requirement sa CENRO. */
@@ -51,7 +53,7 @@ export function DenrUpdateForm({ caseKey, onSave, onDone }) {
   const { caseStore } = useContext(DenrContext);
   const data = useMemo(() => caseStore[caseKey] || {}, [caseStore, caseKey]);
   const at = useMemo(() => whereIs(data), [data]);
-  const [f, setF] = useState({ level: data.trackerSteps?.submitted?.done || data.denrAt ? at.level : "cenro", office: data.denrAt?.office || "", status: data.trackerSteps?.monitoring?.approvalRemarks || "", date: today(), note: "" });
+  const [f, setF] = useState({ level: data.trackerSteps?.submitted?.done || data.denrAt ? at.level : isTitled(data) ? "region" : "cenro", office: data.denrAt?.office || "", status: data.trackerSteps?.monitoring?.approvalRemarks || "", date: today(), note: "" });
   const [reqs, setReqs] = useState(() => reqsOf(data));
   const [sa, setSa] = useState(() => ({ requested: "", received: "", no: "", ...(data.surveyAuthority || {}) }));
   const toRegion = f.level === "cenro" && !!sa.received;
@@ -62,7 +64,7 @@ export function DenrUpdateForm({ caseKey, onSave, onDone }) {
 
   const submit = async (e) => {
     e.preventDefault();
-    const bad = !f.date || f.date > today() ? "Ilagay ang petsa ng update, hanggang ngayong araw." : f.level === "cenro" ? checkReqs([...reqs, { name: "Survey Authority", requested: sa.requested, received: sa.received }], today()) : "";
+    const bad = !f.date || f.date > today() ? "Ilagay ang petsa ng update, hanggang ngayong araw." : f.level === "cenro" ? checkReqs([...reqs, { name: "Survey Authority", requested: sa.requested, received: sa.received }], today()) : isUntitled(data) && denrItem(caseKey, data)?.level !== "region" ? "Untitled ito, kaya CENRO muna. Piliin ang CENRO at ilagay ang petsa nang natapos ang Survey Authority, saka ito kusang lilipat sa Region." : "";
     setErr(bad);
     if (bad) return;
     try { await onSave(caseKey, { ...f, office: f.office.trim(), status: f.status.trim(), note: f.note.trim(), reqs, sa: { ...sa, no: sa.no.trim() } }); onDone?.(); }
@@ -134,7 +136,7 @@ export function DenrStatusCard({ caseKey, data, item, onSave }) {
       )}
       {item && !cenro && item.sa?.received && <p style={{ fontSize: 13, marginTop: 8 }}>Survey Authority: tapos na {shortDate(item.sa.received)}{item.sa.no ? `, No. ${item.sa.no}` : ""}{item.sa.office ? `, ${item.sa.office}` : ""}</p>}
       {item?.toSubmit && <p style={{ fontSize: 13, color: "#fbbf24", marginTop: 6 }}>Hindi pa minarkahang naipasa sa Region. I-check ang "Submitted sa Region" sa Approval Tracker kapag naipasa na.</p>}
-      {!done && <button className="btn-outline" aria-expanded={edit} style={{ marginTop: 12, minHeight: 42 }} onClick={() => setEdit(!edit)}>{edit ? "Isara" : cenro ? "I-fill up / i-update" : item ? "I-update ang status" : "Ilagay sa CENRO"}</button>}
+      {!done && <button className="btn-outline" aria-expanded={edit} style={{ marginTop: 12, minHeight: 42 }} onClick={() => setEdit(!edit)}>{edit ? "Isara" : cenro ? "I-fill up / i-update" : item ? "I-update ang status" : isTitled(data) ? "Ilagay sa DENR" : "Ilagay sa CENRO"}</button>}
       {edit && <div style={{ marginTop: 10 }}><DenrUpdateForm caseKey={caseKey} onSave={onSave} onDone={() => setEdit(false)} /></div>}
     </div>
   );

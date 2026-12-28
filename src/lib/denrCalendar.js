@@ -3,6 +3,7 @@
 import { parseDay } from "./denrMonitor";
 import { describeCaseChanges } from "./activity";
 import { whereIs } from "./cenro";
+import { lraEvents } from "./lra";
 
 export const FOLLOW_UP_DAYS = { cenro: 15, region: 30 };   // walang galaw nang ganito katagal → paalala sa calendar
 const iso = (d) => (d ? `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}` : "");
@@ -15,9 +16,10 @@ export function denrEvents(caseStore) {
   const out = [];
   Object.entries(caseStore || {}).forEach(([key, data]) => {
     if (!key.trim() || !data) return;
+    out.push(...lraEvents(key, data));
     const steps = data.trackerSteps || {}, mon = steps.monitoring || {}, sub = steps.submitted || {}, sa = data.surveyAuthority || {};
     const at = whereIs(data), inDenr = !!sub.done || !!data.denrAt || at.level === "cenro";
-    if (!inDenr) return;
+    if (!inDenr || data.lra?.filed) return;
     const approved = !!steps.approved?.done || /^approved/i.test(String(mon.approvalRemarks || "").trim());
     const add = (date, text, due = false) => { const d = day(date); if (d) out.push({ id: `${key}|${d}|${text}`, date: d, key, text, due }); };
     const log = Array.isArray(mon.monitoringLog) ? mon.monitoringLog : [];

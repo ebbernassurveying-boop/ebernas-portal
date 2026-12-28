@@ -5,6 +5,7 @@
 // kaya lahat ng save sa portal ay nadadaanan. Walang Firebase dito, para madaling i-test.
 // ─────────────────────────────────────────────────────────────────────────────
 import { APPROVAL_STEPS, resolveTrackerKey } from "./caseStatus";
+import { describeLra } from "./lra";
 
 export const SOURCES = { portal: "Portal", sheet: "Google Sheet", excel: "Excel import" };
 export const NO_NAME = "Walang pangalan";
@@ -21,7 +22,7 @@ const STEP_FIELDS = {
   monitoringNotes: "Monitoring notes", dateValue: "petsa", date: "petsa",
 };
 // Kusang gumagalaw kasabay ng ibang pagbabago, kaya hindi na inuulit sa log
-const SKIP = new Set(["progress", "updateLog", "importedAt", "importedFrom", "trackerSteps", "checklist", "files", "smsLog", "customSteps", "denrAt", "cenroReqs", "surveyAuthority"]);
+const SKIP = new Set(["progress", "updateLog", "importedAt", "importedFrom", "trackerSteps", "checklist", "files", "smsLog", "customSteps", "denrAt", "cenroReqs", "surveyAuthority", "lra"]);
 
 const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 const blank = (v) => v === undefined || v === null || v === "";
@@ -93,6 +94,8 @@ export function describeCaseChanges(before, after) {
   if ((s1.requested || "") !== (s2.requested || "")) out.push(s2.requested ? `Survey Authority: ni-request ${s2.requested}` : "Survey Authority: inalis ang petsa ng request");
   if ((s1.received || "") !== (s2.received || "")) out.push(s2.received ? `Survey Authority: tapos na ${s2.received}` : "Survey Authority: inalis ang petsa nang natapos");
   if ((s1.no || "") !== (s2.no || "")) out.push(`Survey Authority No.: ${show(s2.no)}`);
+
+  out.push(...describeLra(before, after));
 
   const fileId = (f) => f?.path || f?.url || f?.name;
   const fa = before.files || [], fb = after.files || [];
