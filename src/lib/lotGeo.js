@@ -14,6 +14,15 @@ async function inflateRaw(bytes) {
   return new Uint8Array(await new Response(stream).arrayBuffer());
 }
 
+let crcTable;
+function crc32(bytes) {
+  if (!crcTable) crcTable = Uint32Array.from({ length: 256 }, (_, n) => { let c = n; for (let k = 0; k < 8; k++) c = (c & 1) ? (c >>> 1) ^ 0xedb88320 : c >>> 1; return c >>> 0; });
+  let c = 0xffffffff;
+  for (let i = 0; i < bytes.length; i++) c = crcTable[(c ^ bytes[i]) & 255] ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+}
+export const DAMAGED = "Sira ang laman ng KMZ file na ito, kaya hindi ito tinanggap para walang maling lote. Kumuha ng ibang kopya (backup) o i-export ulit, at i-check ang USB o drive na pinanggalingan.";
+
 export async function readKmlTexts(buffer) {
   const b = new Uint8Array(buffer);
   const decode = (bytes) => {
@@ -22,26 +31,47 @@ export async function readKmlTexts(buffer) {
     try { return new TextDecoder(enc).decode(bytes); } catch { return new TextDecoder().decode(bytes); }
   };
   if (!(b[0] === 0x50 && b[1] === 0x4b)) return [decode(b)];      // hindi zip = KML mismo
-  const v = new DataView(b.buffer, b.byteOffset, b.byteLength);
-  let end = -1;
-  for (let i = b.length - 22; i >= Math.max(0, b.length - 65557); i--) {
-    if (v.getUint32(i, true) === 0x06054b50) { end = i; break; }
-  }
-  if (end < 0) throw new Error("Sira o kulang ang KMZ file.");
-  const count = v.getUint16(end + 10, true);
-  let p = v.getUint32(end + 16, true);
-  const out = [];
-  for (let k = 0; k < count && v.getUint32(p, true) === 0x02014b50; k++) {
-    const method = v.getUint16(p + 10, true), size = v.getUint32(p + 20, true);
-    const nl = v.getUint16(p + 28, true), xl = v.getUint16(p + 30, true), cl = v.getUint16(p + 32, true);
-    const at = v.getUint32(p + 42, true);
-    const name = new TextDecoder().decode(b.slice(p + 46, p + 46 + nl));
-    if (/\.kml$/i.test(name)) {
-      const start = at + 30 + v.getUint16(at + 26, true) + v.getUint16(at + 28, true);
-      const raw = b.slice(start, start + size);
-      out.push(decode(method === 0 ? raw : await inflateRaw(raw)));
+  const v = new DataView(b.buffer, b.byteOffset, b.byteLength), out = [];
+  const isKml = (name) => /\.kml$/i.test(name);
+  const nameAt = (at, n) => new TextDecoder().decode(b.slice(at, at + n));
+  const take = async (method, start, size, crc) => {
+    const raw = b.slice(start, start + size);
+    let data;
+    try { data = method === 0 ? raw : await inflateRaw(raw); } catch { throw new Error(DAMAGED); }
+    if (crc32(data) !== crc) throw new Error(DAMAGED);             // may nagbagong byte: posibleng maling hugis ng lote
+    out.push(decode(data));
+  };
+  let end = -1;                                                    // buong file ang hinahanapan, kahit may sobrang laman sa dulo
+  for (let i = b.length - 22; i >= 0; i--) if (b[i] === 0x50 && v.getUint32(i, true) === 0x06054b50) { end = i; break; }
+  if (end >= 0) {
+    const count = v.getUint16(end + 10, true), listed = v.getUint32(end + 16, true), listSize = v.getUint32(end + 12, true);
+    let p = end - listSize;                                        // tama kahit may nakadagdag sa unahan ng file
+    if (p < 0 || v.getUint32(p, true) !== 0x02014b50) p = listed;
+    const shift = p - listed;
+    for (let k = 0; k < count && p + 46 <= b.length && v.getUint32(p, true) === 0x02014b50; k++) {
+      const method = v.getUint16(p + 10, true), size = v.getUint32(p + 20, true);
+      const nl = v.getUint16(p + 28, true), xl = v.getUint16(p + 30, true), cl = v.getUint16(p + 32, true);
+      const at = v.getUint32(p + 42, true) + shift;
+      if (isKml(nameAt(p + 46, nl))) await take(method, at + 30 + v.getUint16(at + 26, true) + v.getUint16(at + 28, true), size, v.getUint32(p + 16, true));
+      p += 46 + nl + xl + cl;
     }
-    p += 46 + nl + xl + cl;
+  } else {
+    // Walang listahan sa dulo: tanggapin lang ang KML kung buo ang mismong laman nito
+    for (let p = 0; p + 30 <= b.length && v.getUint32(p, true) === 0x04034b50;) {
+      const flags = v.getUint16(p + 6, true), method = v.getUint16(p + 8, true), nl = v.getUint16(p + 26, true);
+      const start = p + 30 + nl + v.getUint16(p + 28, true);
+      let size = v.getUint32(p + 18, true), next = start + size, crc = v.getUint32(p + 14, true);
+      if (flags & 8) {                                             // nasa dulo ng laman ang sukat
+        let q = start;
+        while (q + 16 <= b.length && !(b[q] === 0x50 && v.getUint32(q, true) === 0x08074b50 && v.getUint32(q + 8, true) === q - start)) q++;
+        size = q + 16 <= b.length ? q - start : Infinity; next = q + 16;
+        if (size !== Infinity) crc = v.getUint32(q + 4, true);
+      }
+      if (start + size > b.length) break;
+      if (isKml(nameAt(p + 30, nl))) await take(method, start, size, crc);
+      p = next;
+    }
+    if (!out.length) throw new Error(`Putol ang file na nabasa: ${b.length.toLocaleString("en-US")} bytes lang ang nakuha at wala ang dulo nito. Kopyahin o i-download ulit ang KMZ, tapos subukan.`);
   }
   if (!out.length) throw new Error("Walang KML sa loob ng KMZ.");
   return out;

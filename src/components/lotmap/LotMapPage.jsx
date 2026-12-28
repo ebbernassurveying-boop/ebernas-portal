@@ -275,7 +275,7 @@ export default function LotMapPage({ store, caseStore = {}, isAdmin = false, onO
         : "Walang nakitang lote sa file.");
       setDraft({ ...r, name: f.name.replace(/\.(kmz|kml)$/i, "").replace(/[_-]+/g, " ").trim(), file: f.name });
       setBusy("");
-    } catch (x) { fail(x); }
+    } catch (x) { fail(new Error(`${f.name}: ${x?.message || "hindi mabasa"}`)); }
   };
   const saveDraft = async () => {
     const name = draft.name.trim(), id = munId(name);
