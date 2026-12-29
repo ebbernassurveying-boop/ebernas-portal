@@ -1,12 +1,12 @@
 {
-  "version": "26",
-  "date": "2026-12-28",
+  "version": "27",
+  "date": "2026-12-29",
   "notes": [
+    "Reygun Forge splash pagbukas ng app",
     "LRA Monitoring: para sa mga planong ipinasa sa LRA",
     "Lot Map: hindi na tatanggap ng sirang KMZ, at mas malinaw ang error",
     "Settings: makikita na ang version at puwedeng mag-check ng update",
-    "Sked: ipadala sa group o sa naka-assign lang",
-    "Alarm sa gabi bago ang sked, at bago ang oras"
+    "Sked: ipadala sa group o sa naka-assign lang"
   ],
   "desktop": "1.2.0"
 }

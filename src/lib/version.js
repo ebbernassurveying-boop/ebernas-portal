@@ -1,7 +1,7 @@
 // src/lib/version.js — bersyon ng nakabukas na app.
 // Kada update: palitan dito AT sa public/version.json (may test na nagbabantay na pareho).
-export const VERSION = "26";
-export const VERSION_DATE = "2026-12-28";
+export const VERSION = "27";
+export const VERSION_DATE = "2026-12-29";
 
 export const niceDate = (d) => new Date(`${d}T00:00:00`).toLocaleDateString("en-PH", { month: "short", day: "numeric", year: "numeric" });
 export async function latestInfo(get = fetch) {

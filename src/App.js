@@ -8,6 +8,7 @@ import FinancePage from "./components/finance/FinancePage";
 import QRAttendancePage from "./components/qr/QRAttendancePage";
 import ImportPage from "./components/import/ImportPage";
 import SplashScreen from "./components/splash/SplashScreen";
+import ForgeSplash from "./components/brand/ForgeSplash";
 import {
   APPROVAL_STEPS, resolveTrackerKey, isApprovalCaseType,
   makeCaseKey, parseCaseKey, caseClientName,
@@ -4151,6 +4152,7 @@ export default function EBBernasPortal() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   // Splash intro — isang beses bawat page load (session state, hindi localStorage).
   const [showSplash, setShowSplash] = useState(() => !isMsgerApp());
+  const [showForge, setShowForge] = useState(true);
 
   const [currentUser, setCurrentUser] = useState(() => {
     try {
@@ -4387,6 +4389,7 @@ export default function EBBernasPortal() {
   const unread = threads.filter((t) => isUnread(t, myEmail)).length;
   const openChat = (start) => { setChatStart(start || null); setActiveMenu("chat"); setSidebarOpen(false); if ("Notification" in window && Notification.permission === "default") Notification.requestPermission().catch(() => {}); };
 
+  if (showForge) return <ForgeSplash onDone={() => setShowForge(false)} />;
   if (showSplash) return <SplashScreen onDone={() => setShowSplash(false)} />;
 
   if (!currentUser) return <AuthPage onLogin={handleLogin} />;
