@@ -36,7 +36,7 @@ export function dueReminders(schedules, employees, now, denr = []) {
   return [...by].map(([chat, list]) => ({
     chat, id: `sked_${want.date}_${hour >= 17 ? "eve" : "day"}`,
     text: [`${want.head}\n${nice(want.date)}`, ...list.map((s) => [s.time ? clock(s.time) : "No time set", ...lines(s, employees)].join("\n")),
-      ...(chat === "team" && dueDenr.length ? [["DENR", ...dueDenr.slice(0, 15).map((e) => `• ${e.key}: ${e.text}`), dueDenr.length > 15 && `at ${dueDenr.length - 15} pa`].filter(Boolean).join("\n")] : [])].join("\n\n"),
+      ...(chat === "team" && dueDenr.length ? [["DENR / LRA", ...dueDenr.slice(0, 15).map((e) => `• ${e.key}: ${e.text}`), dueDenr.length > 15 && `at ${dueDenr.length - 15} pa`].filter(Boolean).join("\n")] : [])].join("\n\n"),
   }));
 }
 
