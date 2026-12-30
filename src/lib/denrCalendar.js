@@ -1,6 +1,6 @@
 // src/lib/denrCalendar.js — mga petsa ng DENR para sa calendar, galing mismo sa case.
 // Hindi hiwalay na sine-save: kapag nag-update sa portal o sa Sheet, kusang nababago ang calendar.
-import { parseDay } from "./denrMonitor";
+import { parseDay, isOnProcess } from "./denrMonitor";
 import { describeCaseChanges } from "./activity";
 import { whereIs } from "./cenro";
 import { lraEvents } from "./lra";
@@ -34,7 +34,7 @@ export function denrEvents(caseStore) {
     });
     if (approved) return;
     add(mon.resubmitDate, "Deadline ng re-submit", true);
-    if (at.level === "region") {
+    if (at.level === "region" && !isOnProcess(data)) {
       const last = latest([data.denrAt?.since, sub.dateValue || sub.date || data.dateOfSubmittal, mon.statusChangedAt, mon.remarksDate, ...log.map((e) => e?.date)].map(day));
       if (last) add(plus(last, FOLLOW_UP_DAYS.region), `I-follow up sa Region (${FOLLOW_UP_DAYS.region} araw nang walang galaw)`, true);
     }

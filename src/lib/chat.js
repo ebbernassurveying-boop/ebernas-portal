@@ -42,7 +42,7 @@ export const BUILT_IN_OWNER = "e.b.bernassurveying@gmail.com";
 export const usableStickers = (stickers, me) => [...stickers.filter((s) => !s.hidden && s.by === me), ...(me === BUILT_IN_OWNER ? BUILT_IN : [])];
 /** Mga kasamang sticker ng app (public/stickers). Ang id sa mensahe ay "eb:pangalan". */
 export const BUILT_IN = [["ok", "OK"], ["salamat", "Salamat po"], ["on-the-way", "On the way"], ["survey", "Survey mode"], ["tapos-na", "Tapos na"], ["approved", "Approved"], ["bilisan", "Bilisan natin"], ["gutom", "Gutom na"], ["init", "Ang init"], ["ulan", "Umuulan pa"], ["pagod", "Pagod na"], ["sahod", "Sahod na"]]
-  .map(([k, name]) => ({ id: `eb:${k}`, name, img: `/stickers/${k}.webp` }));
+  .map(([k, name]) => ({ id: `eb:${k}`, name, img: `${process.env.PUBLIC_URL || ""}/stickers/${k}.webp` }));
 export const REACTIONS = ["👍", "❤️", "😂", "😮", "😢", "🙏"];
 /** { safeKey: {e, n} } → [{ e, names }] ayon sa ayos ng REACTIONS. Walang laman ang e kapag binawi. */
 export const reactionList = (m) => REACTIONS.map((e) => ({ e, names: Object.values(m.reactions || {}).filter((x) => x?.e === e).map((x) => x.n) })).filter((x) => x.names.length);

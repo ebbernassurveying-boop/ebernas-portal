@@ -21,6 +21,7 @@ test("remarkKind — dropdown at raw Excel status", () => {
   expect(remarkKind("For Resubmission")).toBe("action");
   expect(remarkKind("RETURNED - LACKING DOCS")).toBe("action");
   expect(remarkKind("DISAPPROVED")).toBe("action");
+  expect(remarkKind("Rejected")).toBe("action");
   expect(remarkKind("Resubmitted")).toBe("resubmitted");
   expect(remarkKind("Approved")).toBe("approved");
   expect(remarkKind("APPROVED 3/2/2026")).toBe("approved");
@@ -120,4 +121,25 @@ test("bagong approved vs luma", () => {
   const s = buildDenrSummary(store, TODAY);
   expect(s.recentApproved.map((x) => x.key)).toEqual(["Bago"]);
   expect(s.olderApproved.map((x) => x.key)).toEqual(["Luma"]);
+});
+
+test("On Process → wala sa DENR monitoring", () => {
+  expect(denrItem("A", mk({}, { data: { overallStatus: "On Process" } }), TODAY)).toBeNull();
+  expect(denrItem("A", mk({}, { data: { overallStatus: " on-process " } }), TODAY)).toBeNull();
+  expect(denrItem("A", mk({ approvalRemarks: "On Process" }), TODAY)).toBeNull();
+  expect(remarkKind("On Process")).toBe("waiting");
+  const summary = buildDenrSummary({ A: mk({}, { data: { overallStatus: "ON PROCESS" } }), B: mk({}, { data: { overallStatus: "For Approval" } }) }, TODAY);
+  expect(summary.total).toBe(1);
+});
+
+test("On Process — mas bagong Monitoring status ang masusunod sa lumang Overall Status", () => {
+  const it = denrItem("A", mk({ approvalRemarks: "For Compliance" }, { data: { overallStatus: "ON PROCESS" } }), TODAY);
+  expect(it.stage).toBe("action");
+});
+
+test("On Process — kasama pa rin ang nasa CENRO at ang approved na", () => {
+  const cenro = denrItem("A", mk({ approvalRemarks: "On Process" }, { data: { denrAt: { level: "cenro", office: "X", since: "2026-10-01" } } }), TODAY);
+  expect(cenro.level).toBe("cenro");
+  const done = denrItem("B", mk({}, { data: { overallStatus: "On Process" }, steps: { approved: { done: true } } }), TODAY);
+  expect(done.stage).toBe("approved");
 });
