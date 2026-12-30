@@ -17,6 +17,7 @@
 function allowedOrigins() {
   const list = [
     "https://ebernas-portal.vercel.app",
+    "https://ebbernassurveying.vercel.app",
     "http://localhost:3000",
   ];
   // Itinatakda mismo ng Vercel: ang URL ng kasalukuyang deployment / preview

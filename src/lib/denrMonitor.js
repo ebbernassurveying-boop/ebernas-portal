@@ -2,7 +2,8 @@
 // ─────────────────────────────────────────────────────────────────────────────
 // DENR MONITORING — alin sa mga naipasa sa Region ang kailangang bantayan.
 //
-// Kasama lang ang case na DONE na ang step na "Submitted sa Region".
+// Kasama lang ang case na nasa CENRO o DONE na ang step na "Submitted sa Region",
+// maliban kung "On Process" pa ito sa Region (tingnan ang isOnProcess).
 // Apat na grupo:
 //   action   → may kailangang gawin ang opisina (Pending / For Compliance /
 //              For Resubmission / kulang ang requirements / ibinalik)
@@ -26,7 +27,7 @@ export const STALE_DAYS = 30;     // ilang araw na walang update bago i-flag
 export const DUE_SOON_DAYS = 7;   // ilang araw bago ang re-submit date para i-flag
 export const RECENT_APPROVED_DAYS = 30; // "bagong approved" kung nasa loob ng ilang araw
 
-const ACTION_WORDS = /PENDING|COMPLIANCE|COMPLY|RESUBMISSION|RE-SUBMISSION|LACK|KULANG|RETURN|DEFICIEN|DISAPPROV|DENIED|CORRECT|REVIS|INCOMPLETE/;
+const ACTION_WORDS = /PENDING|COMPLIANCE|COMPLY|RESUBMISSION|RE-SUBMISSION|LACK|KULANG|RETURN|DEFICIEN|DISAPPROV|REJECT|DENIED|CORRECT|REVIS|INCOMPLETE/;
 
 /** Uri ng remark: "approved" | "resubmitted" | "action" | "waiting" | "none" */
 export function remarkKind(remark) {
@@ -72,12 +73,29 @@ export function lastUpdateOf(data) {
 }
 export const daysAgo = (d, today = new Date()) => (d ? daysBetween(d, today) : null);
 
+/** "On Process" (kahit "on-process" / "ON PROCESS") */
+export function isOnProcessStatus(status) {
+  return /^on[\s-]*process$/i.test(String(status || "").trim());
+}
+
+/**
+ * "On Process" pa sa Region → hindi pa dapat bantayan sa DENR.
+ * Ang Monitoring status ang masusunod; ang Overall Status ay kapag wala pang Monitoring status.
+ * Hindi kasama ang nasa CENRO (may mga requirement na binabantayan doon) at ang approved na.
+ */
+export function isOnProcess(data) {
+  const steps = data?.trackerSteps || {};
+  if (steps.approved?.done || whereIs(data).level === "cenro") return false;
+  return isOnProcessStatus(String(steps.monitoring?.approvalRemarks || "").trim() || data?.overallStatus);
+}
+
 /** Isang case → monitoring item, o null kung wala pa sa DENR (CENRO o Region). */
 export function denrItem(key, data, today = new Date()) {
   const steps = data?.trackerSteps || {};
   const sub = steps.submitted || {};
   const at = whereIs(data);
   if (!sub.done && at.level !== "cenro" && !data?.denrAt) return null;
+  if (isOnProcess(data)) return null;
 
   const mon = steps.monitoring || {};
   const remark = String(mon.approvalRemarks || "").trim();

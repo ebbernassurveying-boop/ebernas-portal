@@ -8,7 +8,7 @@
 // Walang import dito galing sa App.js — kaya walang circular dependency.
 // ─────────────────────────────────────────────────────────────────────────────
 
-import { remarkKind } from "./denrMonitor";
+import { remarkKind, parseDay } from "./denrMonitor";
 
 // ── APPROVAL TRACKER STEPS ───────────────────────────────────────────────────
 export const APPROVAL_STEPS = {
@@ -145,4 +145,24 @@ export const getSurveyLabel = (data) => {
   if (cat === "subdivision") return "Subdivision (Pre-Approval)";
   if (cat === "approval") return ct.includes("Tax") ? "Subdivision Approval (Tax Dec)" : "Subdivision Approval (Titled)";
   return ct || "—";
+};
+
+// ── PENDING SINCE ────────────────────────────────────────────────────────────
+// Kailan nagsimulang pending ang kaso. Pinakabagong petsa ang batayan:
+// statusChangedAt (itinatala kapag nagbago ang remark) → remarksDate →
+// monitoringLog → petsa ng submittal para sa mga lumang case na walang tala.
+// Returns { date: Date, days: number } o null kung walang mahanap na petsa.
+export const getPendingSince = (data, today = new Date()) => {
+  const steps = data?.trackerSteps || {};
+  const mon = steps.monitoring || {};
+  const sub = steps.submitted || {};
+  const logs = (Array.isArray(mon.monitoringLog) ? mon.monitoringLog : []).map(e => parseDay(e?.date));
+  const latestLog = logs.filter(Boolean).reduce((a, b) => (!a || b > a ? b : a), null);
+  const date =
+    parseDay(mon.statusChangedAt) || parseDay(mon.remarksDate) || latestLog ||
+    parseDay(sub.dateValue) || parseDay(sub.date) || parseDay(data?.dateOfSubmittal) || parseDay(sub.doneAt);
+  if (!date) return null;
+  const midnight = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  const days = Math.max(0, Math.round((midnight(today) - midnight(date)) / 86400000));
+  return { date, days };
 };

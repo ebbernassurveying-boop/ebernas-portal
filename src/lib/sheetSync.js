@@ -15,6 +15,7 @@ import { doc, getDocFromServer, runTransaction, setDoc } from "firebase/firestor
 import { db, saveCase } from "../firebase";
 import { parseSheetRows, buildImportedCase, makeCaseMatcher, CASE_TYPES } from "./sheetRows";
 import { statusUpdate } from "./importStatus";
+import { API_BASE } from "./apiBase";
 
 export const SYNC_EVERY_MIN = 10;
 export const metaRef = () => doc(db, "meta", "sheetSync");
@@ -69,7 +70,7 @@ export async function runSheetSync(caseStore, { by = "", force = false } = {}) {
   if (!(await claimLock(by, force))) return { skipped: "recent" };
 
   try {
-    const res = await fetch("/api/sheet-sync", { method: "POST" });
+    const res = await fetch(`${API_BASE}/api/sheet-sync`, { method: "POST" });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
 

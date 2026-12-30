@@ -11,9 +11,10 @@ import SplashScreen from "./components/splash/SplashScreen";
 import {
   APPROVAL_STEPS, resolveTrackerKey, isApprovalCaseType,
   makeCaseKey, parseCaseKey, caseClientName,
-  getCaseStatus, getSurveyLabel,
+  getCaseStatus, getSurveyLabel, getPendingSince,
 } from "./lib/caseStatus";
 import { changedCaseKeys } from "./lib/caseDiff";
+import { API_BASE } from "./lib/apiBase";
 import { buildDenrSummary, denrItem, lastUpdateOf, daysAgo } from "./lib/denrMonitor";
 import { applyDenrUpdate } from "./lib/cenro";
 import { DenrContext, DenrStatusCard } from "./components/denr/DenrOffice";
@@ -39,7 +40,7 @@ async function sendSMS(number, message) {
   const cleanNum = number.replace(/\D/g, "").replace(/^0/, "63");
   try {
     // Call our own Vercel serverless function — avoids CORS
-    const res = await fetch("/api/send-sms", {
+    const res = await fetch(`${API_BASE}/api/send-sms`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ number: cleanNum, message }),
@@ -63,7 +64,7 @@ function buildScheduleSMS(schedule, employeeName) {
 // ── TELEGRAM NOTIFICATION UTILITY ────────────────────────────────────────────
 async function sendTelegram(message) {
   try {
-    await fetch("/api/send-telegram", {
+    await fetch(`${API_BASE}/api/send-telegram`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ message }),
@@ -400,7 +401,8 @@ function OverviewPage({ caseStore, setCaseStore, schedules = [], currentUser, se
   const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Manila" });
   const hour = new Date().getHours();
   const greeting = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
-  const firstName = (currentUser?.displayName || "there").split(" ").pop().toUpperCase();
+  const firstWord = (currentUser?.displayName || "there").trim().split(/\s+/)[0];
+  const firstName = firstWord.charAt(0).toUpperCase() + firstWord.slice(1).toLowerCase();
   const dateStr = new Date().toLocaleDateString("en-PH", { weekday: "long", year: "numeric", month: "long", day: "numeric" });
   const [caseFilter, setCaseFilter] = useState("all"); // "approval" | "field" | "all"
   const [statusFilter, setStatusFilter] = useState("all"); // "all" | "process" | "pending" | "done"
@@ -521,7 +523,12 @@ function OverviewPage({ caseStore, setCaseStore, schedules = [], currentUser, se
           const pct = totalSteps ? Math.round((doneSteps / totalSteps) * 100) : 0;
           const upd = lastUpdateOf(data), age = daysAgo(upd);
           const updText = upd ? upd.toLocaleDateString("en-PH", { month: "short", day: "numeric", year: "numeric" }) : "Walang petsa";
-          const ageText = status === "done" || age === null ? "" : age <= 0 ? "Na-update ngayon" : `${age} araw nang pending`;
+          // Pending: bilang mula nang naging pending, hindi mula sa huling kahit anong update
+          const since = status === "pending" ? getPendingSince(data) : null;
+          const sinceText = since ? since.date.toLocaleDateString("en-PH", { month: "short", day: "numeric", year: "numeric" }) : "";
+          const waitDays = since ? since.days : age;
+          const ageText = since ? (since.days === 0 ? "Pending mula ngayon" : `${since.days} araw nang pending`)
+            : status === "done" || age === null ? "" : age <= 0 ? "Na-update ngayon" : `${age} araw nang pending`;
             const st = {
               done:    { bg: "rgba(52,211,153,0.04)", bgHover: "rgba(52,211,153,0.08)", border: "rgba(52,211,153,0.15)", pillBg: "rgba(52,211,153,0.15)", color: "#34d399", label: "✅ Done" },
               pending: { bg: "rgba(251,191,36,0.03)", bgHover: "rgba(251,191,36,0.07)", border: "rgba(251,191,36,0.12)", pillBg: "rgba(251,191,36,0.15)", color: "#fbbf24", label: "⏳ Pending" },
@@ -544,7 +551,8 @@ function OverviewPage({ caseStore, setCaseStore, schedules = [], currentUser, se
               </div>
               <div className="case-table-survey-type" style={{ alignSelf: "center" }}>
                 <p style={{ fontSize: 12 }}>{updText}</p>
-                {ageText && <p style={{ fontSize: 12, fontWeight: 700, color: age >= 60 ? "#fb7185" : age >= 30 ? "#fbbf24" : "rgba(222,234,246,0.7)" }}>{ageText}</p>}
+                {ageText && <p style={{ fontSize: 12, fontWeight: 700, color: waitDays >= 60 ? "#fb7185" : waitDays >= 30 ? "#fbbf24" : "rgba(222,234,246,0.7)" }}>{ageText}</p>}
+                {sinceText && sinceText !== updText && <p style={{ fontSize: 10, color: "rgba(222,234,246,0.5)", marginTop: 1 }}>mula {sinceText}</p>}
               </div>
               <div style={{ alignSelf: "center" }}>
                 <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
@@ -903,13 +911,14 @@ function InlineReqsEditor({ data, client, setCaseStore }) {
 }
 
 // ── DEBOUNCED FIELD ──────────────────────────────────────────────────────────
-// Local state habang nagta-type (instant, walang lag); save lang pag tumigil
-// (~0.6s) o pag-blur. Hindi ino-overwrite ng server snapshot habang naka-focus,
+// Local state habang nagta-type (instant, walang lag); SAVE LANG pag tapos na:
+// pag-blur (umalis sa field) o Enter. Walang auto-save habang nagta-type, kaya
+// walang kalahating data at walang maagang notification.
+// Hindi ino-overwrite ng server snapshot habang naka-focus,
 // kaya hindi na kusang nagde-delete / nagta-type.
 function DebouncedField({ value, onCommit, multiline = false, ...rest }) {
   const [local, setLocal] = useState(value || "");
   const focused = useRef(false);
-  const timer = useRef(null);
 
   // Sync mula sa server value — pero LANG kung hindi naka-focus (hindi nagta-type)
   useEffect(() => {
@@ -920,17 +929,14 @@ function DebouncedField({ value, onCommit, multiline = false, ...rest }) {
     if (val !== (value || "")) onCommit(val);
   };
 
-  const handleChange = (e) => {
-    const val = e.target.value;
-    setLocal(val);
-    if (timer.current) clearTimeout(timer.current);
-    timer.current = setTimeout(() => commit(val), 600);
-  };
-
   const handleBlur = () => {
     focused.current = false;
-    if (timer.current) clearTimeout(timer.current);
     commit(local);
+  };
+
+  // Enter = tapos na (single-line lang; sa textarea, Enter ay bagong linya)
+  const handleKeyDown = (e) => {
+    if (!multiline && e.key === "Enter") e.currentTarget.blur();
   };
 
   const Tag = multiline ? "textarea" : "input";
@@ -938,9 +944,10 @@ function DebouncedField({ value, onCommit, multiline = false, ...rest }) {
     <Tag
       {...rest}
       value={local}
-      onChange={handleChange}
+      onChange={(e) => setLocal(e.target.value)}
       onFocus={() => { focused.current = true; }}
       onBlur={handleBlur}
+      onKeyDown={handleKeyDown}
     />
   );
 }
@@ -1070,7 +1077,7 @@ function ApprovalTrackerCard({ client, data, setCaseStore, isAdmin = false }) {
       if (cid) chatIds.add(String(cid).trim());
     });
     await Promise.all([...chatIds].map(chatId =>
-      fetch("/api/send-telegram-user", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ chatId, message: msg }) }).catch(() => {})
+      fetch(`${API_BASE}/api/send-telegram-user`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ chatId, message: msg }) }).catch(() => {})
     ));
   };
 
@@ -1107,13 +1114,17 @@ function ApprovalTrackerCard({ client, data, setCaseStore, isAdmin = false }) {
     if (field === "approvalRemarks" && val !== (current.approvalRemarks || "")) {
       next.statusChangedAt = new Date().toLocaleDateString("en-CA");
     }
+    // Pending dahil sa reason lang (walang remark): itala rin kung kailan nagsimula
+    if (field === "pendingReason" && val && !current.pendingReason && !current.statusChangedAt) {
+      next.statusChangedAt = new Date().toLocaleDateString("en-CA");
+    }
     const updated = { ...trackerData, [stepId]: next };
     const newData = { ...data, trackerSteps: updated };
     setCaseStore(p => ({ ...p, [client]: newData }));
     await saveCase(client, newData);
     flashSaved();
     if (field === "approvalRemarks" && val) {
-      const emoji = val === "Approved" ? "✅" : val === "Pending" ? "⏳" : "⚠️";
+      const emoji = val === "Approved" ? "✅" : val === "Pending" ? "⏳" : val === "On Process" ? "⚙️" : val === "Rejected" ? "❌" : "⚠️";
       sendTelegram(`${emoji} <b>Approval Status Updated</b>\nClient: ${client}\nStatus: ${val}`);
     }
     if (field === "transId" && val) {
@@ -1275,22 +1286,24 @@ function ApprovalTrackerCard({ client, data, setCaseStore, isAdmin = false }) {
                     <select value={sd.approvalRemarks || ""} onChange={e => { e.stopPropagation(); setStepField(step.id, "approvalRemarks", e.target.value); }}
                       onClick={e => e.stopPropagation()}
                       style={{ width: "100%", background: "rgba(0,0,0,0.2)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 8, padding: "7px 10px", fontSize: 12, color: "#eaf1f8", fontFamily: "inherit", outline: "none", cursor: "pointer" }}>
-                      <option value="">-- Piliin ang status --</option>
+                      <option value="">-- Choose Status --</option>
+                      <option value="On Process">⚙️ On Process</option>
                       <option value="Pending">⏳ Pending</option>
                       <option value="For Compliance">⚠️ For Compliance</option>
                       <option value="For Resubmission">🔄 For Resubmission</option>
                       <option value="Resubmitted">📤 Resubmitted (naghihintay sa Region)</option>
                       <option value="Approved">✅ Approved</option>
+                      <option value="Rejected">❌ Rejected</option>
                     </select>
                     {sd.approvalRemarks && (
-                      <p style={{ fontSize: 11, marginTop: 4, fontWeight: 700, color: sd.approvalRemarks === "Approved" ? "#34d399" : sd.approvalRemarks === "Resubmitted" ? "#60a5fa" : sd.approvalRemarks === "Pending" ? "#fbbf24" : "#fb7185" }}>
-                        {sd.approvalRemarks === "Approved" ? "✅" : sd.approvalRemarks === "Resubmitted" ? "📤" : sd.approvalRemarks === "Pending" ? "⏳" : "⚠️"} {sd.approvalRemarks}
+                      <p style={{ fontSize: 11, marginTop: 4, fontWeight: 700, color: sd.approvalRemarks === "Approved" ? "#34d399" : (sd.approvalRemarks === "Resubmitted" || sd.approvalRemarks === "On Process") ? "#60a5fa" : sd.approvalRemarks === "Pending" ? "#fbbf24" : "#fb7185" }}>
+                        {sd.approvalRemarks === "Approved" ? "✅" : sd.approvalRemarks === "Resubmitted" ? "📤" : sd.approvalRemarks === "On Process" ? "⚙️" : sd.approvalRemarks === "Pending" ? "⏳" : sd.approvalRemarks === "Rejected" ? "❌" : "⚠️"} {sd.approvalRemarks}
                       </p>
                     )}
                   </div>
 
                   {/* Reason for pending */}
-                  {(sd.approvalRemarks === "Pending" || sd.approvalRemarks === "For Compliance" || sd.approvalRemarks === "For Resubmission") && (
+                  {(sd.approvalRemarks === "Pending" || sd.approvalRemarks === "For Compliance" || sd.approvalRemarks === "For Resubmission" || sd.approvalRemarks === "Rejected") && (
                     <div>
                       <p style={{ fontSize: 10, color: "rgba(222,234,246,0.4)", marginBottom: 4 }}>❓ Bakit napending / kulang:</p>
                       <DebouncedField value={sd.pendingReason || ""} onCommit={val => setStepField(step.id, "pendingReason", val)}
@@ -1325,7 +1338,7 @@ function ApprovalTrackerCard({ client, data, setCaseStore, isAdmin = false }) {
                   </div>
 
                   {/* Date ng re-submit */}
-                  {(sd.approvalRemarks === "For Compliance" || sd.approvalRemarks === "For Resubmission") && (
+                  {(sd.approvalRemarks === "For Compliance" || sd.approvalRemarks === "For Resubmission" || sd.approvalRemarks === "Rejected") && (
                     <div>
                       <p style={{ fontSize: 10, color: "rgba(222,234,246,0.4)", marginBottom: 4 }}>🔄 Date ng Re-submit:</p>
                       <input type="date" value={sd.resubmitDate || ""} onChange={e => setStepField(step.id, "resubmitDate", e.target.value)}
@@ -1712,23 +1725,23 @@ function DashboardPage({ client: clientProp, caseStore, setCaseStore, currentUse
               <>
                 <div className="info-block">
                   <p className="info-label">🏷️ Lot Number</p>
-                  <input value={data.lotNo || ""} onChange={(e) => setField("lotNo", e.target.value, "Lot Number")} className="form-input" style={{ marginTop: 6 }} placeholder="Lot No." />
+                  <DebouncedField value={data.lotNo || ""} onCommit={(v) => setField("lotNo", v, "Lot Number")} className="form-input" style={{ marginTop: 6 }} placeholder="Lot No." />
                 </div>
                 <div className="info-block">
                   <p className="info-label">Overall Status</p>
-                  <input value={data.overallStatus || ""} onChange={(e) => setField("overallStatus", e.target.value, "Overall Status")} className="form-input" style={{ marginTop: 6 }} placeholder="hal. For Approval" />
+                  <DebouncedField value={data.overallStatus || ""} onCommit={(v) => setField("overallStatus", v, "Overall Status")} className="form-input" style={{ marginTop: 6 }} placeholder="hal. For Approval" />
                 </div>
                 <div className="info-block" style={{ gridColumn: "1 / -1" }}>
                   <p className="info-label">📍 Property Location</p>
-                  <input value={data.propertyLocation || ""} onChange={(e) => setField("propertyLocation", e.target.value, "Property Location")} className="form-input" style={{ marginTop: 6 }} placeholder="Property Location" />
+                  <DebouncedField value={data.propertyLocation || ""} onCommit={(v) => setField("propertyLocation", v, "Property Location")} className="form-input" style={{ marginTop: 6 }} placeholder="Property Location" />
                 </div>
                 <div className="info-block" style={{ gridColumn: "1 / -1" }}>
                   <p className="info-label">👤 Agent</p>
-                  <input value={data.agent || ""} onChange={(e) => setField("agent", e.target.value, "Agent")} className="form-input" style={{ marginTop: 6 }} placeholder="Sino ang agent / nag-refer" />
+                  <DebouncedField value={data.agent || ""} onCommit={(v) => setField("agent", v, "Agent")} className="form-input" style={{ marginTop: 6 }} placeholder="Sino ang agent / nag-refer" />
                 </div>
                 <div className="info-block" style={{ gridColumn: "1 / -1" }}>
                   <p className="info-label">📱 Contact Number</p>
-                  <input value={data.contact || ""} onChange={(e) => setField("contact", e.target.value, "Contact")} className="form-input" style={{ marginTop: 6 }} placeholder="Contact Number" />
+                  <DebouncedField value={data.contact || ""} onCommit={(v) => setField("contact", v, "Contact")} className="form-input" style={{ marginTop: 6 }} placeholder="Contact Number" />
                 </div>
               </>
             ) : (
@@ -2203,7 +2216,7 @@ function SchedulePage({ onOpenCase, chatGroups = [], schedules, setSchedules, ca
           const dateInfo = form.date ? ` sa ${new Date(form.date+"T00:00:00").toLocaleDateString("en-PH", {month:"long",day:"numeric",year:"numeric"})}` : "";
           const tgMsg = `📅 <b>Bagong Schedule</b>\nKumusta ${empName}!\n\nMay survey schedule ka${dateInfo}${lotInfo}${form.location ? `\n📍 ${form.location}` : ""}${form.client ? `\n👤 Client: ${form.client}` : ""}${form.contact ? `\n📱 Contact ng client: ${form.contact}` : ""}\n\nPara sa katanungan: 09176525851`;
           try {
-            await fetch("/api/send-telegram-user", { method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({ chatId: emp.telegramChatId, message: tgMsg }) });
+            await fetch(`${API_BASE}/api/send-telegram-user`, { method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({ chatId: emp.telegramChatId, message: tgMsg }) });
           } catch {}
         }
       }
@@ -2230,7 +2243,7 @@ function SchedulePage({ onOpenCase, chatGroups = [], schedules, setSchedules, ca
         if (!isOfficeOrLead) return;
         if (assignedSet.has(emp.email) || assignedSet.has(emp.id)) return; // naka-assign na (may sariling msg)
         if (!emp.telegramChatId) return;
-        fetch("/api/send-telegram-user", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ chatId: emp.telegramChatId, message: awarenessMsg }) }).catch(() => {});
+        fetch(`${API_BASE}/api/send-telegram-user`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ chatId: emp.telegramChatId, message: awarenessMsg }) }).catch(() => {});
       });
     }
   };
@@ -4002,7 +4015,7 @@ function MyProfilePage({ currentUser, onUpdate }) {
     if (!telegramId.trim()) return;
     setTelegramStatus("testing");
     try {
-      const res = await fetch("/api/send-telegram-user", {
+      const res = await fetch(`${API_BASE}/api/send-telegram-user`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -4337,19 +4350,21 @@ export default function EBBernasPortal() {
   useEffect(() => {
     if (!staffUser || !myEmail) return undefined;
     let known = null;
-    return listenThreads(myEmail, (list) => {
+    const stop = listenThreads(myEmail, (list) => {
       // Abiso kapag may bago at hindi nakatingin sa portal
       if (known && document.hidden && "Notification" in window && Notification.permission === "granted") {
         list.filter((t) => isUnread(t, myEmail) && t.lastAt > (known.get(t.id) || 0)).forEach((t) => {
           const title = threadTitle(t, myEmail, peopleRef.current), opt = { body: `${t.lastByName}: ${t.lastText}`, tag: t.id, icon: isMsgerApp() ? "/msger192.png" : "logo192.png", data: { msger: isMsgerApp() } };
           // Sa Android, sa service worker lang pinapayagan ang abiso
           if (navigator.serviceWorker?.controller) navigator.serviceWorker.ready.then((reg) => reg.showNotification(title, opt)).catch(() => {});
-          else { try { new Notification(title, opt); } catch { /* hindi suportado */ } }
+          else { try { const n = new Notification(title, opt); n.onclick = () => { window.focus(); setActiveMenu("chat"); n.close(); }; } catch { /* hindi suportado */ } }
         });
       }
       known = new Map(list.map((t) => [t.id, t.lastAt || 0]));
       setThreads(list); setChatError("");
     }, (e) => setChatError(e?.code || "error"));
+    // Pag-logout: huwag iwan ang mga usapan para sa susunod na mag-login
+    return () => { stop(); setThreads([]); setChatError(""); };
   }, [myEmail, staffUser]);
   useEffect(() => {
     const sw = navigator.serviceWorker;

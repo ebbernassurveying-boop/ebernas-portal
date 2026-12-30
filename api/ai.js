@@ -16,6 +16,8 @@
 // counters, schedules) kaya hindi na kailangang mag-query dito.
 // ─────────────────────────────────────────────────────────────────────────────
 
+import { guard } from "./_guard.js";
+
 const DEFAULT_MODEL = "claude-haiku-4-5-20251001";
 const MAX_CHARS = 4000;      // hangganan ng haba ng tanong
 const MAX_HISTORY = 12;      // ilang naunang mensahe ang ipapadala
@@ -70,10 +72,7 @@ Mahahalagang tuntunin sa paggamit ng datos:
   ang buo.`;
 
 export default async function handler(req, res) {
-  if (req.method !== "POST") {
-    res.setHeader("Allow", "POST");
-    return res.status(405).json({ error: "POST lang ang tinatanggap." });
-  }
+  if (guard(req, res)) return;
 
   const apiKey = process.env.ANTHROPIC_API_KEY;
   if (!apiKey) {

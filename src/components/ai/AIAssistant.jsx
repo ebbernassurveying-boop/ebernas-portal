@@ -2,6 +2,7 @@ import React, { useState, useCallback } from "react";
 import AIWidget from "./AIWidget";
 import { buildAIContext } from "./aiContext";
 import "./ai.css";
+import { API_BASE } from "../../lib/apiBase";
 
 /* ──────────────────────────────────────────────────────────────────────────
    Ang tulay papuntang AI. Tumatawag sa /api/ai (Vercel serverless function)
@@ -12,7 +13,7 @@ import "./ai.css";
    (hindi lahat ng 775 cases) — mabilis at mura.
    ────────────────────────────────────────────────────────────────────────── */
 async function sendToAI(text, history, context) {
-  const res = await fetch("/api/ai", {
+  const res = await fetch(`${API_BASE}/api/ai`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ text, history, context }),
