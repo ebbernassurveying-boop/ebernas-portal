@@ -80,8 +80,8 @@ async function sendTelegram(message) {
 
 // ── AUTH ───────────────────────────────────────────────────────────────────────
 const ADMIN_ACCOUNTS = [
-  { email: "e.b.bernassurveying@gmail.com", password: "Ebernas2026!", name: "Engr. Eugene Benedict Bernas", role: "admin" },
-  { email: "admin2@ebernas.com", password: "Admin2026!", name: "Admin 2", role: "admin" },
+  { email: "e.b.bernassurveying@gmail.com", password: "", name: "Engr. Eugene Benedict Bernas", role: "admin" },
+  { email: "admin2@ebernas.com", password: "", name: "Admin 2", role: "admin" },
 ];
 
 async function findUser(email, password) {

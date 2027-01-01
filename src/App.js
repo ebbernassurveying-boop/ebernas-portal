@@ -37,6 +37,7 @@ import ActivityPage from "./components/activity/ActivityPage";
 import LraMonitorPage, { LraCard, SubmittalChoice } from "./components/denr/LraMonitor";
 import { applyLraUpdate, removeLra, buildLraSummary, lraUpdateText, inLra, isTitled } from "./lib/lra";
 import { DenrMonitorPage, DenrAlert, DenrPanel } from "./components/denr/DenrMonitor";
+import { adminSignIn, adminSignOut, adminSignedIn, adminChangePassword, authMessage } from "./lib/adminAuth";
 
 // ── SMS UTILITY ──────────────────────────────────────────────────────────────
 async function sendSMS(number, message) {
@@ -78,14 +79,17 @@ async function sendTelegram(message) {
 }
 
 // ── AUTH ───────────────────────────────────────────────────────────────────────
+// Walang password dito. Nasa Firebase Authentication ang password ng mga admin.
 const ADMIN_ACCOUNTS = [
-  { email: "e.b.bernassurveying@gmail.com", password: "Ebernas2026!", name: "Engr. Eugene Benedict Bernas", role: "admin" },
-  { email: "admin2@ebernas.com", password: "Admin2026!", name: "Admin 2", role: "admin" },
+  { email: "e.b.bernassurveying@gmail.com", name: "Engr. Eugene Benedict Bernas", role: "admin" },
+  { email: "admin2@ebernas.com", name: "Admin 2", role: "admin" },
 ];
 
+const adminFor = (email) => ADMIN_ACCOUNTS.find(a => a.email.toLowerCase() === String(email || "").trim().toLowerCase());
+
 async function findUser(email, password) {
-  const admins = ADMIN_ACCOUNTS.find(u => u.email.toLowerCase() === email.toLowerCase() && u.password === password);
-  if (admins) return admins;
+  const admin = adminFor(email);
+  if (admin) { await adminSignIn(admin.email, password); return { ...admin }; }
   const { getDocs, collection } = await import("firebase/firestore");
   // Check Firebase employees
   const empSnap = await getDocs(collection(db, "employees"));
@@ -137,7 +141,9 @@ function AuthPage({ onLogin }) {
   const handleLogin = async () => {
     if (!email || !password) { setError("Ilagay ang email at password."); return; }
     setLoading(true); setError("");
-    const user = await findUser(email, password);
+    let user;
+    try { user = await findUser(email, password); }
+    catch (e) { setLoading(false); setError(authMessage(e)); return; }
     setLoading(false);
     if (!user) { setError("Mali ang email o password. Subukan ulit."); return; }
     if (user.role === "employee" && !user.approved) { setError("Hindi pa approved ang iyong account. Antayin ang Admin."); return; }
@@ -4190,7 +4196,20 @@ export default function EBBernasPortal() {
   const handleLogout = () => {
     localStorage.removeItem("ebernas_user");
     setCurrentUser(null);
+    adminSignOut().catch(() => {});
   };
+
+  // Ang admin na naka-save sa browser ay dapat may totoong Firebase login.
+  // Kung wala (lumang login), ibabalik sa login page.
+  const savedEmail = currentUser?.email;
+  useEffect(() => {
+    if (!adminFor(savedEmail)) return undefined;
+    let alive = true;
+    adminSignedIn(savedEmail).then((ok) => {
+      if (alive && !ok) { localStorage.removeItem("ebernas_user"); setCurrentUser(null); }
+    });
+    return () => { alive = false; };
+  }, [savedEmail]);
 
   const handleUpdateProfile = (updatedUser) => {
     localStorage.setItem("ebernas_user", JSON.stringify(updatedUser));
@@ -4898,13 +4917,19 @@ function ChangePasswordModal({ currentUser, onClose }) {
   const [newPw, setNewPw] = useState("");
   const [confirmPw, setConfirmPw] = useState("");
   const [status, setStatus] = useState(""); // "" | "saving" | "done" | error msg
-  const isHardcodedAdmin = ["e.b.bernassurveying@gmail.com", "admin2@ebernas.com"].includes((currentUser?.email || "").toLowerCase());
+  const isFirebaseAdmin = !!adminFor(currentUser?.email);
 
   const submit = async () => {
     if (!oldPw || !newPw || !confirmPw) { setStatus("Punan lahat ng field."); return; }
     if (newPw !== confirmPw) { setStatus("Hindi magkatugma ang bagong password."); return; }
     if (newPw.length < 4) { setStatus("Masyadong maikli ang bagong password."); return; }
-    if (isHardcodedAdmin) { setStatus("Ang admin account na ito ay hindi mapapalitan dito (naka-hardcode)."); return; }
+    if (isFirebaseAdmin) {
+      if (newPw.length < 8) { setStatus("Gawing 8 character pataas ang password ng admin."); return; }
+      setStatus("saving");
+      try { await adminChangePassword(oldPw, newPw); setStatus("done"); setTimeout(onClose, 1500); }
+      catch (e) { setStatus(authMessage(e)); }
+      return;
+    }
     setStatus("saving");
     try {
       const { getDocs, collection, doc, setDoc } = await import("firebase/firestore");

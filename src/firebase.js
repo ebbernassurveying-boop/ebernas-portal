@@ -19,7 +19,7 @@ const firebaseConfig = {
   measurementId: "G-GHHYB4T2FJ"
 };
 
-const app = initializeApp(firebaseConfig);
+export const app = initializeApp(firebaseConfig);
 
 // ── OFFLINE PERSISTENCE ──────────────────────────────────────────────────────
 // Gumagana ang app kahit walang internet. Naka-cache sa device (IndexedDB) ang
