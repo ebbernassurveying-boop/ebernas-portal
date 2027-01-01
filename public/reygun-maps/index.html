@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="fil">
+<head>
+<meta charset="utf-8">
+<script>if(/\/reygun-maps$/.test(location.pathname))location.replace(location.pathname+"/")</script>
+<title>Reygun Maps</title>
+<meta name="claude:search" content="Mapa para sa paghahanap ng lote at kanto sa field. Mag-import ng KMZ o KML, maghanap ng lot number, lugar o coordinates, at sundan ang arrow, distansya at bearing papunta roon. Katulad ng offline na GPS map viewer para sa survey.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#3b0090">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icons/apple-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Reygun Maps">
+<meta name="robots" content="noindex">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="lib/leaflet.css">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div id="sp" role="img" aria-label="Reygun Forge">
+  <div class="s1"><img src="brand/forge.webp" alt="Reygun Forge"><div class="s3"><img src="brand/g-studio.webp" alt="Reygun Studio"><img src="brand/g-arcade.webp" alt="Reygun Arcade"><img src="brand/g-pro.webp" alt="Reygun Forge Pro"></div></div>
+  <div class="s2" hidden><img src="brand/g-pro.webp" alt="Reygun Forge Pro"><strong>Reygun Maps</strong></div>
+</div>
+<script>{const s=document.getElementById('sp');let n=0,t;const go=()=>{clearTimeout(t);n++;if(n===1){s.children[0].hidden=true;s.children[1].hidden=false;s.setAttribute('aria-label','Reygun Forge Pro, Reygun Maps');t=setTimeout(go,1500)}else s.remove()};s.onclick=go;t=setTimeout(go,1800)}</script>
+<div id="map" aria-label="Mapa"></div>
+<header id="top">
+  <form id="sf" role="search">
+    <button type="submit" class="ic" aria-label="Hanapin"><svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="6"/><path d="M15 15l6 6"/></svg></button>
+    <input id="q" type="search" autocomplete="off" enterkeyhint="search" placeholder="Lote, may-ari, lugar o coordinates" aria-label="Lote, may-ari, lugar o coordinates">
+    <button type="button" id="clr" class="ic" aria-label="Burahin ang hanap" hidden><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+  </form>
+  <button id="mun" type="button" hidden aria-haspopup="true"></button>
+  <div id="munl" hidden></div>
+  <div id="res" hidden></div>
+  <div id="nav" hidden>
+    <svg id="arrow" viewBox="0 0 48 48" aria-hidden="true"><path d="M24 4L40 42L24 33L8 42Z"/></svg>
+    <div><strong id="nd">–</strong><span id="nb"></span><span id="nt"></span></div>
+    <div class="nx"><button id="nx">Itigil</button><button id="mute" hidden aria-pressed="false">Boses</button></div>
+  </div>
+</header>
+<div id="fab">
+  <button id="bl" aria-label="Mga file at mapa"><svg viewBox="0 0 24 24"><path d="M12 3l9 5-9 5-9-5zM3 13l9 5 9-5"/></svg></button>
+  <button id="bg" aria-label="Nasaan ako"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="6"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg></button>
+</div>
+<div id="x" hidden aria-hidden="true"></div>
+<section id="card" hidden></section>
+<footer id="bar"><span id="net"></span><span id="gps">Hindi pa naka-on ang GPS</span></footer>
+<section id="panel" hidden aria-label="Mga file at mapa">
+  <div class="ph"><h2>Mga file at mapa</h2><button id="pc">Isara</button></div>
+  <label class="big" for="file">Mag-import ng KMZ o KML</label><input id="file" type="file" multiple>
+  <div id="ptl"></div>
+  <div id="layers"></div>
+  <h3>Likurang mapa</h3>
+  <div class="seg" id="base"><button data-b="sat">Satellite</button><button data-b="osm">Street</button><button data-b="none">Wala</button></div>
+  <p class="s">Kailangan ng internet ang Satellite at Street. Ang mga lote mo ay laging gumagana offline.</p>
+  <h3>Coordinates</h3>
+  <div class="two"><label>Datum<select id="datum"><option value="LUZ">Luzon 1911</option><option value="PRS92">PRS92</option></select></label>
+  <label>PTM zone<select id="zone"><option value="1">I (117°)</option><option value="2">II (119°)</option><option value="3">III (121°)</option><option value="4">IV (123°)</option><option value="5">V (125°)</option></select></label></div>
+  <h3>Lokasyon ko</h3>
+  <button id="man">Itakda sa mapa kung walang GPS</button>
+  <p class="s" id="ver"></p>
+  <div class="fp"><img src="brand/g-pro.webp" alt="Reygun Forge Pro"><span>Isang Reygun Forge Pro app. Pang-survey, CAD at engineering.</span></div>
+</section>
+<section id="up" hidden role="dialog" aria-labelledby="ut">
+  <h2 id="ut">Saan ang file na ito?</h2><p class="s" id="uf"></p>
+  <label for="un">Pangalan ng upload</label><input id="un" type="text" maxlength="60" autocomplete="off">
+  <label for="um">Munisipyo o lungsod</label><input id="um" type="text" autocomplete="off" placeholder="Halimbawa: Bani" aria-describedby="ue">
+  <p id="ue" class="err" aria-live="polite"></p><div id="ul"></div>
+  <div class="two"><button id="uc">Kanselahin</button><button id="us" class="blue">I-save</button></div>
+</section>
+<section id="lg" hidden role="dialog" aria-labelledby="lt">
+  <form id="lf"><h2 id="lt">Mag-login sa portal</h2><p class="s">Para makuha ang mga mapang in-upload sa office. Hindi sine-save ang password.</p>
+  <label for="le">Email</label><input id="le" type="email" autocomplete="username" autocapitalize="none" required>
+  <label for="lp">Password</label><input id="lp" type="password" autocomplete="current-password" required>
+  <p id="lx" class="err" aria-live="polite"></p>
+  <div class="two"><button type="button" id="lc">Kanselahin</button><button id="ls" class="blue">Mag-login</button></div></form>
+</section>
+<section id="ih" hidden aria-label="Pag-install sa iPhone"><b>I-install muna sa iPhone</b><ol><li>Pindutin ang <b>Share</b> ng Safari (kahon na may pataas na arrow).</li><li>Piliin ang <b>Add to Home Screen</b>, tapos <b>Add</b>.</li><li>Buksan ang <b>Reygun Maps</b> mula sa Home Screen. Doon ka na mag-login at mag-download.</li></ol><button id="ihx">Subukan muna rito</button></section>
+<div id="ask" hidden><div role="alertdialog" aria-labelledby="at"><p id="at"></p><div class="two"><button id="an">Huwag</button><button id="ay" class="red">Alisin</button></div></div></div>
+<div id="toast" role="status" aria-live="polite"></div>
+<script src="lib/leaflet.js"></script>
+<script src="lib/fflate.js"></script>
+<script src="lib/proj4.js"></script>
+<script src="places.js"></script>
+<script src="core.js"></script>
+<script src="roads.js"></script>
+<script src="portal.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
