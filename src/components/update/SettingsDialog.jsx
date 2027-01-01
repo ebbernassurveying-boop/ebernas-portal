@@ -3,10 +3,12 @@ import { hasNewVersion } from "../../lib/appUpdate";
 import { VERSION, VERSION_DATE, latestInfo, niceDate, desktopVersion, older } from "../../lib/version";
 
 /* Settings: version ng app, pag-check ng update, at kung ano ang bago. */
-export default function SettingsDialog({ name, onClose, onLogout }) {
+export default function SettingsDialog({ name, onClose, onLogout, onChangePassword, movedCount }) {
   const [state, setState] = useState("checking");      // checking | latest | new | error
   const [info, setInfo] = useState(null);
   const desk = desktopVersion();
+  const [moved, setMoved] = useState(null);
+  useEffect(() => { let on = true; if (movedCount) movedCount().then((m) => on && setMoved(m)).catch(() => {}); return () => { on = false; }; }, [movedCount]);
   const check = useCallback(async () => {
     setState("checking");
     try { const [isNew, i] = await Promise.all([hasNewVersion(), latestInfo()]); setInfo(i); setState(isNew || Number(i.version) > Number(VERSION) ? "new" : "latest"); }
@@ -20,6 +22,11 @@ export default function SettingsDialog({ name, onClose, onLogout }) {
     <div onClick={(e) => { if (e.target === e.currentTarget) onClose(); }} style={{ position: "fixed", inset: 0, zIndex: 550, background: "rgba(4,10,17,.75)", display: "flex", alignItems: "center", justifyContent: "center", padding: 16, fontFamily: "'Sora',sans-serif" }}>
       <div role="dialog" aria-modal="true" aria-label="Settings" style={{ width: "100%", maxWidth: 440, maxHeight: "90vh", overflowY: "auto", background: "#fff", color: "#0c1a29", borderRadius: 20, padding: 20 }}>
         <div style={{ display: "flex", alignItems: "center", gap: 10 }}><h2 style={{ margin: 0, flex: 1, fontSize: 20, fontWeight: 800 }}>Settings</h2><button autoFocus onClick={onClose} style={btn}>Close</button></div>
+        {onChangePassword && <section style={{ margin: "16px 0", paddingBottom: 16, borderBottom: "1px solid #dfe6ea" }}>
+          <p style={{ margin: "0 0 8px", fontSize: 15, fontWeight: 700 }}>Security</p>
+          <button onClick={onChangePassword} style={{ ...btn, width: "100%", textAlign: "left" }}>🔑 Palitan ang password</button>
+          {moved && moved.total > 0 && <p style={{ margin: "10px 0 0", fontSize: 14, color: "#4a5a69", lineHeight: 1.5 }}><b style={{ color: "#0c1a29" }}>Protektadong login: {moved.moved} sa {moved.total}</b><br />{moved.left.length ? `Hindi pa: ${moved.left.join(", ")}. Kusa itong malilipat sa susunod nilang login.` : "Nalipat na ang lahat."}</p>}
+        </section>}
         <p style={{ margin: "14px 0 0", fontSize: 28, fontWeight: 800 }}>Version {VERSION}</p>
         <p style={{ margin: 0, fontSize: 14, color: "#4a5a69" }}>{niceDate(VERSION_DATE)}{desk && `, desktop app ${desk}`}</p>
         <div aria-live="polite" style={{ margin: "14px 0", padding: 14, borderRadius: 14, background: state === "new" ? "#fdf1d3" : state === "error" ? "#fde4e4" : "#eaf3ee", fontSize: 14 }}>

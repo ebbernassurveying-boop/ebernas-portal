@@ -27,20 +27,10 @@ export async function staffSendReset(email) {
   await adminSendReset(email);
 }
 
-/** Login ng staff gamit ang password na ginawa niya sa link.
- *  Dapat napatunayan ang email (nangyayari ito pagbukas ng link), para hindi
- *  makapasok ang ibang tao na gumawa lang ng account gamit ang email ng staff. */
-export async function staffSignIn(email, password) {
-  let cred;
-  try { cred = await signInWithEmailAndPassword(auth, email, password); }
-  catch (e) {
-    if (["auth/network-request-failed", "auth/too-many-requests"].includes(e?.code)) throw e;
-    return false;
-  }
-  if (cred.user.emailVerified) return true;
-  await signOut(auth);
-  return false;
-}
+// Ginagamit ng accounts.js (staff at agent)
+export const fbCreate = async (email, pw) => (await createUserWithEmailAndPassword(auth, email, pw)).user;
+export const fbSignIn = async (email, pw) => (await signInWithEmailAndPassword(auth, email, pw)).user;
+export const fbSignOut = () => signOut(auth);
 
 /** Totoo bang naka-login ang admin na ito? Gumagana kahit offline. */
 export async function adminSignedIn(email) {
@@ -54,6 +44,8 @@ export async function adminChangePassword(oldPw, newPw) {
   await reauthenticateWithCredential(user, EmailAuthProvider.credential(user.email, oldPw));
   await updatePassword(user, newPw);
 }
+
+export const fbChangePassword = adminChangePassword;
 
 export function authMessage(e) {
   switch (e?.code) {

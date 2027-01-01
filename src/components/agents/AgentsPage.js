@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from "react";
 import { db } from "../../firebase";
-import { collection, onSnapshot, doc, setDoc, deleteDoc } from "firebase/firestore";
+import { collection, onSnapshot, doc, setDoc, deleteDoc, deleteField } from "firebase/firestore";
 
 // ── Local UI helpers (para hindi umasa sa App.js) ────────────────────────────
 function Card({ children, style = {} }) {
@@ -36,16 +36,19 @@ export default function AgentsPage({ caseStore, setActiveMenu, setSelectedClient
   }, []);
 
   const saveAgent = async () => {
-    if (!f.name.trim() || !f.username.trim() || !f.password.trim()) { setMsg("Punan ang Name, Username, at Password."); return; }
+    if (!f.name.trim() || !f.username.trim() || (!f.id && !f.password.trim())) { setMsg("Punan ang Name, Username, at Password."); return; }
     const uname = f.username.trim().toLowerCase();
     if (agentAccounts.some(a => (a.username || "").toLowerCase() === uname && a.id !== f.id)) { setMsg("May account na sa username na yan."); return; }
     const id = f.id || uname.replace(/[^a-z0-9]/g, "_");
     try {
-      await setDoc(doc(db, "agents", id), { name: f.name.trim(), username: uname, password: f.password, contact: f.contact.trim(), role: "agent", createdAt: new Date().toLocaleDateString("en-PH") });
+      await setDoc(doc(db, "agents", id), { name: f.name.trim(), username: uname, contact: f.contact.trim(), role: "agent",
+        // Bagong password mula sa Admin: bawiin ang lumang Firebase login para iyon na lang ang gumana
+        ...(f.password.trim() ? { password: f.password, uid: deleteField(), authEmail: deleteField() } : {}),
+        ...(f.id ? {} : { createdAt: new Date().toLocaleDateString("en-PH") }) }, { merge: true });
       setF({ name: "", username: "", password: "", contact: "" }); setShowAdd(false); setMsg("");
     } catch (e) { console.error(e); setMsg("May error sa pag-save."); }
   };
-  const editAgent = (a) => { setF({ id: a.id, name: a.name, username: a.username, password: a.password, contact: a.contact || "" }); setShowAdd(true); setMsg(""); };
+  const editAgent = (a) => { setF({ id: a.id, name: a.name, username: a.username, password: "", contact: a.contact || "" }); setShowAdd(true); setMsg(""); };
   const delAgent = async (id) => { if (window.confirm("Sigurado ka bang buburahin ang agent account na ito?")) { try { await deleteDoc(doc(db, "agents", id)); } catch (e) { console.error(e); } } };
 
   const entries = Object.entries(caseStore || {}).filter(([k]) => k.trim());
@@ -93,7 +96,7 @@ export default function AgentsPage({ caseStore, setActiveMenu, setSelectedClient
                 <input value={f.name} onChange={e => setF({ ...f, name: e.target.value })} placeholder="Buong Pangalan *" className="form-input" />
                 <input value={f.contact} onChange={e => setF({ ...f, contact: e.target.value })} placeholder="Contact Number" className="form-input" />
                 <input value={f.username} onChange={e => setF({ ...f, username: e.target.value })} placeholder="Username (ilo-login) *" className="form-input" />
-                <input value={f.password} onChange={e => setF({ ...f, password: e.target.value })} placeholder="Password *" className="form-input" />
+                <input value={f.password} onChange={e => setF({ ...f, password: e.target.value })} placeholder={f.id ? "Bagong password (iwanang blangko kung pareho)" : "Password *"} className="form-input" />
               </div>
               {msg && <p style={{ fontSize: 12, color: "#fb7185", marginBottom: 8 }}>{msg}</p>}
               <button onClick={saveAgent} style={{ width: "100%", fontSize: 13, fontWeight: 700, padding: "10px 0", borderRadius: 10, border: "none", cursor: "pointer", fontFamily: "inherit", background: "#34d399", color: "#0c1a29" }}>

@@ -37,7 +37,8 @@ import ActivityPage from "./components/activity/ActivityPage";
 import LraMonitorPage, { LraCard, SubmittalChoice } from "./components/denr/LraMonitor";
 import { applyLraUpdate, removeLra, buildLraSummary, lraUpdateText, inLra, isTitled } from "./lib/lra";
 import { DenrMonitorPage, DenrAlert, DenrPanel } from "./components/denr/DenrMonitor";
-import { adminSignIn, adminSignOut, adminSignedIn, adminChangePassword, adminSendReset, staffSendReset, staffSignIn, authMessage } from "./lib/adminAuth";
+import { adminSignIn, adminSignOut, adminSignedIn, adminChangePassword, adminSendReset, staffSendReset, authMessage } from "./lib/adminAuth";
+import { signInMember, changeMemberPassword, movedCount } from "./lib/accounts";
 
 // ── SMS UTILITY ──────────────────────────────────────────────────────────────
 async function sendSMS(number, message) {
@@ -90,28 +91,11 @@ const adminFor = (email) => ADMIN_ACCOUNTS.find(a => a.email.toLowerCase() === S
 async function findUser(email, password) {
   const admin = adminFor(email);
   if (admin) { await adminSignIn(admin.email, password); return { ...admin }; }
-  const { getDocs, collection } = await import("firebase/firestore");
-  // Check Firebase employees
-  const empSnap = await getDocs(collection(db, "employees"));
-  const emps = empSnap.docs.map(d => d.data());
-  const emp = emps.find(u => u.email.toLowerCase() === email.toLowerCase() && u.password === password && u.approved);
-  if (emp) return emp;
-  // Staff na nagpalit gamit ang Forgot password: nasa Firebase na ang password niya
-  const mail = email.trim().toLowerCase();
-  const reset = empSnap.docs.find(d => (d.data().email || "").trim().toLowerCase() === mail && d.data().approved);
-  if (reset && await staffSignIn(mail, password)) {
-    // Burahin ang lumang password sa database para hindi na magamit
-    const { updateDoc, doc, deleteField } = await import("firebase/firestore");
-    await updateDoc(doc(db, "employees", reset.id), { password: deleteField() }).catch(() => {});
-    const { password: _luma, ...rest } = reset.data();
-    return rest;
-  }
-  // Check agents
-  const agSnap = await getDocs(collection(db, "agents"));
-  const agents = agSnap.docs.map(d => d.data());
-  const agent = agents.find(u => (u.username || u.email || "").toLowerCase() === email.toLowerCase() && u.password === password);
-  if (agent) return { ...agent, role: "agent", displayName: agent.name || agent.username, email: agent.username || agent.email };
-  return null;
+  const r = await signInMember(email, password);
+  if (!r) return null;
+  if (r.col === "employees") return r.data;
+  const a = r.data;
+  return { ...a, role: "agent", displayName: a.name || a.username, email: a.username || a.email };
 }
 
 // Forgot password. Ibinabalik ang email na pinadalhan, o { error }.
@@ -4479,10 +4463,12 @@ export default function EBBernasPortal() {
 
   // ── HIWALAY NA MESSENGER APP (/msger): walang portal, usapan lang ──
   const alarm = !isAgent && <SchedAlarm schedules={schedules} employees={allEmployees} email={currentUser.email} isAdmin={isAdmin} groups={threads.filter((t) => t.type === "group").map((t) => t.id).join(",")} />;
-  const settings = settingsOpen && <SettingsDialog name={currentUser.displayName} onClose={closeSettings} onLogout={() => { setSettingsOpen(false); handleLogout(); }} />;
+  const changePw = showChangePw && <ChangePasswordModal currentUser={currentUser} onClose={() => setShowChangePw(false)} />;
+  const settings = settingsOpen && <SettingsDialog name={currentUser.displayName} onClose={closeSettings} onChangePassword={() => { setSettingsOpen(false); setShowChangePw(true); }} movedCount={isAdmin ? movedCount : null} onLogout={() => { setSettingsOpen(false); handleLogout(); }} />;
   if (isMsgerApp()) return (
     <div className="msapp">
       {settings}
+      {changePw}
       {alarm}
       <style>{`
         .msapp { height:100vh; height:100dvh; display:flex; flex-direction:column; background:#0c1a29; color:#eaf1f8; font-family:'Sora',sans-serif; padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom); }
@@ -4746,6 +4732,7 @@ export default function EBBernasPortal() {
       <UpdateNotice />
       {alarm}
       {settings}
+      {changePw}
       <div className="portal">
         {!isOnline && (
           <div style={{ background: "rgba(251,191,36,0.15)", borderBottom: "1px solid rgba(251,191,36,0.4)", color: "#fbbf24", textAlign: "center", padding: "8px 12px", fontSize: 12, fontWeight: 700 }}>
@@ -4942,7 +4929,6 @@ export default function EBBernasPortal() {
           </DenrContext.Provider>
         </div>
       </div>
-      {showChangePw && <ChangePasswordModal currentUser={currentUser} onClose={() => setShowChangePw(false)} />}
       {showDenrAlert && (
         <DenrAlert
           summary={denrSummary}
@@ -4966,47 +4952,23 @@ function ChangePasswordModal({ currentUser, onClose }) {
   const submit = async () => {
     if (!oldPw || !newPw || !confirmPw) { setStatus("Punan lahat ng field."); return; }
     if (newPw !== confirmPw) { setStatus("Hindi magkatugma ang bagong password."); return; }
-    if (newPw.length < 4) { setStatus("Masyadong maikli ang bagong password."); return; }
-    if (isFirebaseAdmin || await adminSignedIn(currentUser?.email)) {
-      if (newPw.length < 8) { setStatus("Gawing 8 character pataas ang bagong password."); return; }
-      setStatus("saving");
-      try { await adminChangePassword(oldPw, newPw); setStatus("done"); setTimeout(onClose, 1500); }
-      catch (e) { setStatus(authMessage(e)); }
-      return;
-    }
+    if (newPw.length < 8) { setStatus("Gawing 8 character pataas ang bagong password."); return; }
+    if (newPw === oldPw) { setStatus("Iba dapat ang bagong password sa luma."); return; }
     setStatus("saving");
     try {
-      const { getDocs, collection, doc, setDoc } = await import("firebase/firestore");
-      // Hanapin sa agents muna, tapos employees
-      const email = (currentUser?.email || "").toLowerCase();
-      let found = false;
-      for (const col of ["agents", "employees"]) {
-        const snap = await getDocs(collection(db, col));
-        for (const d of snap.docs) {
-          const data = d.data();
-          const uname = (data.username || data.email || "").toLowerCase();
-          if (uname === email) {
-            if ((data.password || "") !== oldPw) { setStatus("Mali ang kasalukuyang password."); return; }
-            await setDoc(doc(db, col, d.id), { ...data, password: newPw }, { merge: true });
-            found = true;
-            break;
-          }
-        }
-        if (found) break;
-      }
-      if (!found) { setStatus("Hindi mahanap ang account."); return; }
+      if (isFirebaseAdmin) await adminChangePassword(oldPw, newPw);
+      else await changeMemberPassword(currentUser?.email, oldPw, newPw);
       setStatus("done");
       setTimeout(onClose, 1500);
     } catch (e) {
-      console.error(e);
-      setStatus("May error. Subukan ulit.");
+      setStatus(["auth/invalid-credential", "auth/wrong-password", "auth/invalid-login-credentials"].includes(e?.code) ? "Mali ang kasalukuyang password." : authMessage(e));
     }
   };
 
   const inp = { width: "100%", background: "rgba(0,0,0,0.25)", border: "1px solid rgba(255,255,255,0.12)", borderRadius: 10, padding: "10px 12px", fontSize: 14, color: "#eaf1f8", fontFamily: "inherit", outline: "none", boxSizing: "border-box" };
 
   return (
-    <div onClick={onClose} style={{ position: "fixed", inset: 0, zIndex: 400, background: "rgba(0,0,0,0.75)", display: "flex", alignItems: "center", justifyContent: "center", padding: 24 }}>
+    <div onClick={onClose} style={{ position: "fixed", inset: 0, zIndex: 560, background: "rgba(0,0,0,0.75)", color: "#eaf1f8", display: "flex", alignItems: "center", justifyContent: "center", padding: 24 }}>
       <div onClick={e => e.stopPropagation()} style={{ background: "#14273a", border: "1px solid rgba(96,165,250,0.3)", borderRadius: 24, padding: 28, maxWidth: 400, width: "100%", boxShadow: "0 24px 64px rgba(0,0,0,0.6)" }}>
         <p style={{ fontSize: 10, fontWeight: 700, letterSpacing: "0.2em", textTransform: "uppercase", color: "#60a5fa", marginBottom: 6 }}>🔑 Security</p>
         <h3 style={{ fontSize: 18, fontWeight: 800, marginBottom: 4 }}>Palitan ang Password</h3>
