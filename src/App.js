@@ -37,7 +37,7 @@ import ActivityPage from "./components/activity/ActivityPage";
 import LraMonitorPage, { LraCard, SubmittalChoice } from "./components/denr/LraMonitor";
 import { applyLraUpdate, removeLra, buildLraSummary, lraUpdateText, inLra, isTitled } from "./lib/lra";
 import { DenrMonitorPage, DenrAlert, DenrPanel } from "./components/denr/DenrMonitor";
-import { adminSignIn, adminSignOut, adminSignedIn, adminChangePassword, authMessage } from "./lib/adminAuth";
+import { adminSignIn, adminSignOut, adminSignedIn, adminChangePassword, adminSendReset, staffSendReset, staffSignIn, authMessage } from "./lib/adminAuth";
 
 // ── SMS UTILITY ──────────────────────────────────────────────────────────────
 async function sendSMS(number, message) {
@@ -96,12 +96,37 @@ async function findUser(email, password) {
   const emps = empSnap.docs.map(d => d.data());
   const emp = emps.find(u => u.email.toLowerCase() === email.toLowerCase() && u.password === password && u.approved);
   if (emp) return emp;
+  // Staff na nagpalit gamit ang Forgot password: nasa Firebase na ang password niya
+  const mail = email.trim().toLowerCase();
+  const reset = empSnap.docs.find(d => (d.data().email || "").trim().toLowerCase() === mail && d.data().approved);
+  if (reset && await staffSignIn(mail, password)) {
+    // Burahin ang lumang password sa database para hindi na magamit
+    const { updateDoc, doc, deleteField } = await import("firebase/firestore");
+    await updateDoc(doc(db, "employees", reset.id), { password: deleteField() }).catch(() => {});
+    const { password: _luma, ...rest } = reset.data();
+    return rest;
+  }
   // Check agents
   const agSnap = await getDocs(collection(db, "agents"));
   const agents = agSnap.docs.map(d => d.data());
   const agent = agents.find(u => (u.username || u.email || "").toLowerCase() === email.toLowerCase() && u.password === password);
   if (agent) return { ...agent, role: "agent", displayName: agent.name || agent.username, email: agent.username || agent.email };
   return null;
+}
+
+// Forgot password. Ibinabalik ang email na pinadalhan, o { error }.
+async function requestReset(email) {
+  const mail = email.trim().toLowerCase();
+  const admin = adminFor(mail);
+  if (admin) { await adminSendReset(admin.email); return { email: admin.email }; }
+  const { getDocs, collection } = await import("firebase/firestore");
+  const snap = await getDocs(collection(db, "employees"));
+  if (!snap.docs.length && snap.metadata?.fromCache) throw Object.assign(new Error("offline"), { code: "auth/network-request-failed" });
+  const emp = snap.docs.map(d => d.data()).find(u => (u.email || "").trim().toLowerCase() === mail);
+  if (!emp) return { error: "Hindi nakarehistro ang email na ito. Kung agent ka, sabihin sa Admin para mapalitan ang password mo." };
+  if (!emp.approved) return { error: "Hindi pa approved ang iyong account. Antayin ang Admin." };
+  await staffSendReset(mail);
+  return { email: mail };
 }
 
 async function registerEmployee(name, email, password, mobile) {
@@ -159,6 +184,18 @@ function AuthPage({ onLogin }) {
     sendTelegram(`🔐 <b>Login Alert</b>\n${roleLabel}: ${user.name || user.email}\n🕐 ${loginTime}`);
 
     onLogin({ email: user.email, role: user.role, displayName: user.name, mobile: user.mobile || "" });
+  };
+
+  const handleForgot = async () => {
+    setError(""); setSuccess("");
+    if (!email.trim()) { setError("Ilagay muna ang email mo, tapos pindutin ulit ang Forgot password."); return; }
+    setLoading(true);
+    try {
+      const r = await requestReset(email);
+      if (r.error) setError(r.error);
+      else setSuccess("Nagpadala kami ng link sa " + r.email + ". Buksan ang email, gumawa ng bagong password, tapos bumalik dito para mag-login. Tingnan din ang Spam.");
+    } catch (e) { setError(authMessage(e)); }
+    setLoading(false);
   };
 
   const handleRegister = async () => {
@@ -227,6 +264,13 @@ function AuthPage({ onLogin }) {
             style={{ width: "100%", marginTop: 16, padding: "13px 0", borderRadius: 14, border: "none", background: loading ? "rgba(255,255,255,0.5)" : "#fff", color: "#0c1a29", fontSize: 14, fontWeight: 800, cursor: loading ? "not-allowed" : "pointer", fontFamily: "inherit" }}>
             {loading ? "Sandali lang..." : mode === "login" ? "Login" : "Create Account"}
           </button>
+
+          {mode === "login" && (
+            <button type="button" onClick={handleForgot} disabled={loading}
+              style={{ display: "block", width: "100%", minHeight: 44, marginTop: 8, background: "none", border: "none", color: "#7db4f5", fontSize: 13, fontWeight: 600, fontFamily: "inherit", cursor: "pointer" }}>
+              Forgot password?
+            </button>
+          )}
 
           {mode === "login" && (
             <label style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 14, cursor: "pointer" }}>
@@ -4923,8 +4967,8 @@ function ChangePasswordModal({ currentUser, onClose }) {
     if (!oldPw || !newPw || !confirmPw) { setStatus("Punan lahat ng field."); return; }
     if (newPw !== confirmPw) { setStatus("Hindi magkatugma ang bagong password."); return; }
     if (newPw.length < 4) { setStatus("Masyadong maikli ang bagong password."); return; }
-    if (isFirebaseAdmin) {
-      if (newPw.length < 8) { setStatus("Gawing 8 character pataas ang password ng admin."); return; }
+    if (isFirebaseAdmin || await adminSignedIn(currentUser?.email)) {
+      if (newPw.length < 8) { setStatus("Gawing 8 character pataas ang bagong password."); return; }
       setStatus("saving");
       try { await adminChangePassword(oldPw, newPw); setStatus("done"); setTimeout(onClose, 1500); }
       catch (e) { setStatus(authMessage(e)); }
