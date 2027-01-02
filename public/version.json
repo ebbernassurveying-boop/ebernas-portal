@@ -1,12 +1,9 @@
 {
-  "version": "27",
-  "date": "2026-12-29",
+  "version": "28",
+  "date": "2027-01-02",
   "notes": [
-    "Reygun Forge splash pagbukas ng app",
-    "LRA Monitoring: para sa mga planong ipinasa sa LRA",
-    "Lot Map: hindi na tatanggap ng sirang KMZ, at mas malinaw ang error",
-    "Settings: makikita na ang version at puwedeng mag-check ng update",
-    "Sked: ipadala sa group o sa naka-assign lang"
+    "Lot Map: RTK sa field, makikita ang mga nasukat gamit ang Reygun RTK",
+    "Lot Map: puwede nang magdagdag ng ilang lote nang hindi pinapalitan ang buong bayan"
   ],
   "desktop": "1.2.0"
 }

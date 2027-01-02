@@ -274,6 +274,24 @@ export function plansOf(lots) {
 export const prepareLots = (lots) =>
   (lots || []).map((l, i) => ({ ...l, i, b: bboxOf(l.r), c: centerOf(l.r), area: ringArea(l.r) }));
 
+/** Idagdag ang mga bagong lote sa mapang nandoon na. Papalitan lang ang lote kapag pareho ang lot no., hindi magkaiba ang plan,
+ *  at talagang magkapatong ang puwesto. Ang hindi sigurado ay idinadagdag, hindi ipinapalit. Walang nabubura sa iba. */
+export function mergeLots(old, add) {
+  const out = old.slice(), by = new Map(), used = new Set(), key = (l) => looseLot(l.n); let added = 0, replaced = 0;
+  old.forEach((l, i) => { const k = key(l); if (!by.has(k)) by.set(k, []); by.get(k).push(i); });
+  add.forEach((l) => {
+    const c = centerOf(l.r), p = planName(l); let best = -1, d = Infinity;
+    for (const i of by.get(key(l)) || []) {
+      const o = old[i], oc = centerOf(o.r), x = distanceM(c, oc), op = planName(o);
+      if (used.has(i) || (p && op && p !== op) || x >= d) continue;
+      if (key(l) ? x < 20 || inRing(c, o.r) || inRing(oc, l.r) : x < 0.5) { best = i; d = x; }
+    }
+    if (best < 0) { out.push(l); added++; return; }
+    used.add(best); replaced++; out[best] = { ...old[best], ...l, ...(old[best].a || l.a ? { a: { ...old[best].a, ...l.a } } : {}) };
+  });
+  return { lots: out, added, replaced };
+}
+
 // ── OVERLAP ─────────────────────────────────────────────────────────────────
 export const overlapKey = (a, b) => [a, b].map((l) => `${looseLot(l.n) || "X"}_${l.c[0].toFixed(4)}_${l.c[1].toFixed(4)}`).sort().join("__");
 

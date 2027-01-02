@@ -1,10 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  readKmlTexts, parseKml, prepareLots, findOverlaps, matchInfo, searchLots, casesForLot, munId, toKml, inRing, plansOf, planName,
+  readKmlTexts, parseKml, prepareLots, findOverlaps, matchInfo, searchLots, casesForLot, munId, toKml, inRing, plansOf, planName, mergeLots,
 } from "../../lib/lotGeo";
 import { looseLot } from "../../lib/sheetRows";
 import { nextBlank } from "../../lib/lotInput";
 import QuickInput from "./QuickInput";
+import RtkField from "./RtkField";
 import { getCaseStatus } from "../../lib/caseStatus";
 
 /* LOT MAP: projection map ng bawat munisipyo sa ibabaw ng satellite.
@@ -97,6 +98,7 @@ export default function LotMapPage({ store, caseStore = {}, isAdmin = false, onO
   const [plan, setPlan] = useState("");             // filter: isang survey plan lang
   const [draft, setDraft] = useState(null);         // KMZ na sinusuri bago i-save
   const [mapReady, setMapReady] = useState(false);
+  const [rtk, setRtk] = useState(false);            // listahan ng nasukat sa field
   const box = useRef(null), map = useRef(null), layers = useRef({}), fileRef = useRef(null), dirty = useRef(false), jump = useRef(null);
 
   const fail = useCallback((e) => {
@@ -281,12 +283,15 @@ export default function LotMapPage({ store, caseStore = {}, isAdmin = false, onO
     const name = draft.name.trim(), id = munId(name);
     if (!id) { setMsg({ bad: true, text: "Ilagay ang pangalan ng munisipyo." }); return; }
     const old = (maps || []).find((m) => m.id === id);
-    if (old && !window.confirm(`May mapa na ang ${old.name} (${old.count} lote). Papalitan ba? Hindi mabubura ang mga pangalan ng may-ari.`)) return;
+    const whole = old && draft.whole;
+    if (whole && !window.confirm(`Papalitan ang BUONG mapa ng ${old.name}: ${old.count} lote ngayon, magiging ${draft.lots.length}. Mawawala sa mapa ang mga loteng wala sa file. Hindi mabubura ang mga pangalan ng may-ari. Ituloy?`)) return;
     setBusy("Sine-save ang mapa...");
     try {
-      await store.saveMap(id, old?.name || name, draft.lots, old);
+      let all = draft.lots, note = "";
+      if (old && !whole) { const m = mergeLots(await store.loadLots(old), draft.lots); all = m.lots; note = ` ${m.added} bagong lote ang naidagdag, ${m.replaced} ang na-update. ${all.length} lahat.`; }
+      await store.saveMap(id, old?.name || name, all, old);
       setDraft(null); setBusy(""); remember(id); setMun(id);
-      setMsg({ text: `Na-save ang mapa ng ${old?.name || name}.` });
+      setMsg({ text: `Na-save ang mapa ng ${old?.name || name}.${note}` });
     } catch (e) { fail(e); }
   };
   const exportKml = () => {
@@ -322,6 +327,7 @@ export default function LotMapPage({ store, caseStore = {}, isAdmin = false, onO
         <h2 style={{ fontSize: 21, fontWeight: 800, marginRight: "auto" }}>Lot Map</h2>
         {isAdmin && !draft && <button className="lm-btn" onClick={() => fileRef.current.click()}>Mag-upload ng KMZ</button>}
         {current && !draft && <button className="lm-btn main" disabled={!lots.length} onClick={() => { if (canLeave()) { dirty.current = false; setSel(null); setChoices(null); setShowList(false); setQ(""); setQuick(!quick); } }}>Mabilis na input</button>}
+        {store.listenRtk && !draft && <button className="lm-btn" aria-pressed={rtk} onClick={() => { if (canLeave()) { dirty.current = false; setSel(null); setChoices(null); setShowList(false); setQ(""); setQuick(false); setRtk(!rtk); } }}>RTK sa field</button>}
         {current && !draft && <button className="lm-btn" onClick={exportKml} disabled={!lots.length}>I-export (Google Earth)</button>}
         <input ref={fileRef} type="file" accept=".kmz,.kml" onChange={openFile} hidden />
       </div>
@@ -341,7 +347,7 @@ export default function LotMapPage({ store, caseStore = {}, isAdmin = false, onO
             </select>
           )}
           <button className="lm-btn" aria-pressed={labels} onClick={() => setLabels(!labels)}>Lot no. sa mapa</button>
-          <button className="lm-btn" onClick={checkOverlap} disabled={!lots.length || !!busy}>Hanapin ang overlap</button>
+          <button className="lm-btn" onClick={() => { setRtk(false); checkOverlap(); }} disabled={!lots.length || !!busy}>Hanapin ang overlap</button>
         </div>
       )}
 
@@ -355,6 +361,13 @@ export default function LotMapPage({ store, caseStore = {}, isAdmin = false, onO
           <label className="lm-field" style={{ flex: "1 1 180px", marginTop: 0 }}>Munisipyo
             <input className="lm-in" value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} list="lm-muns" /></label>
           <datalist id="lm-muns">{(maps || []).map((m) => <option key={m.id} value={m.name} />)}</datalist>
+          {(maps || []).some((m) => m.id === munId(draft.name.trim())) && (
+            <fieldset style={{ flex: "1 1 100%", border: 0, padding: 0, margin: 0 }}>
+              <legend className="lm-dim">May mapa na ang bayang ito. Ano ang gagawin?</legend>
+              <label style={{ display: "block", padding: "8px 0", cursor: "pointer" }}><input type="radio" name="lm-how" checked={!draft.whole} onChange={() => setDraft({ ...draft, whole: false })} /> Idagdag o i-update lang ang mga lote sa file. Mananatili ang iba.</label>
+              <label style={{ display: "block", padding: "8px 0", cursor: "pointer" }}><input type="radio" name="lm-how" checked={!!draft.whole} onChange={() => setDraft({ ...draft, whole: true })} /> Palitan ang buong mapa</label>
+            </fieldset>
+          )}
           <button className="lm-btn main" onClick={saveDraft} disabled={!!busy}>I-save ang mapa</button>
           <button className="lm-btn" onClick={() => { setDraft(null); setSel(null); }}>Huwag i-save</button>
         </div>
@@ -366,9 +379,11 @@ export default function LotMapPage({ store, caseStore = {}, isAdmin = false, onO
       <div className="lm-stage">
         <div ref={box} className="lm-map" />
         {busy && <div role="status" style={{ position: "absolute", zIndex: 6, bottom: 16, left: "50%", transform: "translateX(-50%)", background: "#fff", color: "#0c1a29", padding: "9px 16px", borderRadius: 12, fontSize: 13, fontWeight: 600 }}>{busy}</div>}
-        {maps && !maps.length && !draft && !busy && !msg?.bad && (
+        {maps && !maps.length && !draft && !busy && !rtk && !msg?.bad && (
           <div className="lm-list" style={{ padding: 16 }}><b>Wala pang mapa.</b><p className="lm-dim" style={{ marginTop: 4 }}>{isAdmin ? "Pindutin ang \"Mag-upload ng KMZ\" at piliin ang file ng isang munisipyo." : "Hilingin sa admin na mag-upload ng KMZ."}</p></div>
         )}
+
+        {rtk && !draft && !q.trim() && mapReady && <RtkField store={store} map={map.current} L={layers.current.L} onClose={() => setRtk(false)} />}
 
         {q.trim() && !draft && (
           <div className="lm-list">
@@ -388,7 +403,7 @@ export default function LotMapPage({ store, caseStore = {}, isAdmin = false, onO
           </div>
         )}
 
-        {showList && overlaps && !q.trim() && (
+        {showList && overlaps && !q.trim() && !rtk && (
           <div className="lm-list">
             <div style={{ padding: 14, borderBottom: "1px solid rgba(255,255,255,.12)" }}>
               <b>{pairs.length.toLocaleString()} overlap{plan ? ` sa ${plan}` : ""}</b>
